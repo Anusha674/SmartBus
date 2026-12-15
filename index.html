@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SmartBus – Intelligent private bus journey planner for Udupi and Mangaluru, Karnataka. Explore routes, intermediate stops, sample timings, and connecting bus suggestions.">
+  <title>SmartBus | Intelligent Bus Journey Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <nav class="navbar navbar-expand-lg navbar-light bg-white sticky-top border-bottom smart-navbar">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2" href="#home">
+        <span class="brand-icon"><i class="bi bi-bus-front-fill"></i></span>
+        <span>Smart<span class="brand-blue">Bus</span><small class="brand-tag">JOURNEY PLANNER</small></span>
+      </a>
+      <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="mainNav">
+        <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
+          <li class="nav-item"><a class="nav-link active" href="#home">Home</a></li>
+          <li class="nav-item"><a class="nav-link" href="#popular-routes">Popular Routes</a></li>
+          <li class="nav-item"><a class="nav-link" href="#upcoming-buses" data-show-upcoming>Upcoming Buses</a></li>
+          <li class="nav-item"><a class="nav-link" href="#features">Why SmartBus</a></li>
+          <li class="nav-item"><a class="nav-link" href="#nearby">Nearby Stops</a></li>
+          <li class="nav-item"><a class="nav-link" href="route-map.html">Scheduled Route Map</a></li>
+          <li class="nav-item ms-lg-2 mt-2 mt-lg-0">
+            <a class="btn btn-outline-primary btn-sm px-3 rounded-pill" id="adminLoginLink" href="#">
+              <i class="bi bi-shield-lock me-1"></i>Admin Login
+            </a>
+            <a class="btn btn-primary btn-sm px-3 rounded-pill" id="userLoginLink" href="#">
+              <i class="bi bi-person me-1"></i>User Login
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <!-- Hero & Journey Search Section -->
+    <section class="hero-section" id="home">
+      <div class="hero-pattern" aria-hidden="true"></div>
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container position-relative">
+        <div class="row align-items-center g-4 g-lg-5">
+          <div class="col-lg-6 hero-copy reveal-on-load">
+            <span class="eyebrow">
+              <i class="bi bi-compass-fill me-2"></i>UDUPI – MANGALURU CORRIDOR
+            </span>
+            <h1>Your Journey,<br><span>Made Smarter.</span></h1>
+            <p class="hero-subtitle">
+              Plan private bus journeys across Udupi, Manipal, Kaup, Surathkal, and Mangaluru. Discover intermediate stops, sample schedules, and smart connecting routes in seconds.
+            </p>
+            <div class="hero-points">
+              <span><i class="bi bi-check-circle-fill"></i> Intermediate stop timings</span>
+              <span><i class="bi bi-check-circle-fill"></i> Connecting bus suggestions</span>
+              <span><i class="bi bi-check-circle-fill"></i> Stop discovery</span>
+            </div>
+
+            <!-- Animated Corridor Counters -->
+            <div class="hero-stats row g-3 mt-3">
+              <div class="col-4">
+                <div class="stat-pill">
+                  <strong class="counter-value" data-target="9">0</strong>
+                  <small>Key Bus Stops</small>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="stat-pill">
+                  <strong class="counter-value" data-target="6">0</strong>
+                  <small>Sample Corridors</small>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="stat-pill">
+                  <strong><span class="counter-value" data-target="58">0</span> km</strong>
+                  <small>NH-66 Span</small>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-6 reveal-on-load delay-1">
+            <div class="hero-visual" aria-label="Illustrative Udupi to Mangaluru coastal bus route graphic">
+              <div class="visual-grid" aria-hidden="true"></div>
+              <svg class="route-svg" viewBox="0 0 460 280" fill="none" aria-hidden="true">
+                <path class="route-arc-bg" d="M72 62 C 175 45, 220 145, 255 155 C 295 166, 335 205, 392 220" stroke="rgba(23,105,170,0.18)" stroke-width="6" stroke-linecap="round"/>
+                <path class="route-arc-dash" d="M72 62 C 175 45, 220 145, 255 155 C 295 166, 335 205, 392 220" stroke="#1769aa" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"/>
+                <circle cx="72" cy="62" r="7" fill="#10b981" stroke="#fff" stroke-width="3"/>
+                <circle cx="215" cy="128" r="5.5" fill="#38bdf8" stroke="#fff" stroke-width="2.5"/>
+                <circle cx="305" cy="176" r="5.5" fill="#38bdf8" stroke="#fff" stroke-width="2.5"/>
+                <circle cx="392" cy="220" r="7" fill="#f97316" stroke="#fff" stroke-width="3"/>
+              </svg>
+
+              <div class="route-chip chip-top float-slow">
+                <i class="bi bi-geo-alt-fill text-success"></i> Udupi Stand
+              </div>
+              <div class="route-chip chip-mid float-slower">
+                <i class="bi bi-signpost-2-fill text-primary"></i> Kaup • Surathkal
+              </div>
+              <div class="route-chip chip-bottom float-slow">
+                <i class="bi bi-geo-alt-fill text-warning"></i> Mangaluru
+              </div>
+
+              <div class="bus-illustration float-bus">
+                <i class="bi bi-bus-front-fill"></i>
+              </div>
+
+              <div class="visual-note">
+                <i class="bi bi-diagram-3-fill"></i>
+                <span>
+                  <strong>Smart Route Planner</strong>
+                  <small>Direct &amp; 1-Transfer Sample Guidance</small>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Prominent Journey Search Box -->
+        <div class="search-panel reveal-on-load delay-2" id="plan">
+          <div class="search-heading">
+            <div>
+              <span class="search-kicker">WHERE WOULD YOU LIKE TO GO?</span>
+              <h2>Plan your bus journey</h2>
+            </div>
+            <span class="pilot-label">
+              <i class="bi bi-info-circle-fill me-1"></i>Udupi – Mangaluru Pilot (Sample Data)
+            </span>
+          </div>
+
+          <form id="journeyForm" class="row g-3 align-items-end" novalidate>
+            <div class="col-lg-3 col-md-5 position-relative">
+              <label for="fromStop" class="form-label">From</label>
+              <div class="input-icon-wrap">
+                <i class="bi bi-circle-fill from-dot"></i>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="fromStop"
+                  value="Udupi"
+                  placeholder="Enter boarding stop"
+                  autocomplete="off"
+                  aria-autocomplete="list"
+                  aria-controls="fromAutocomplete"
+                  required
+                >
+              </div>
+              <ul id="fromAutocomplete" class="autocomplete-list" role="listbox" aria-label="Boarding stop suggestions"></ul>
+            </div>
+
+            <div class="col-lg-1 col-md-2 swap-column">
+              <button type="button" class="swap-btn" id="swapStops" title="Swap source and destination" aria-label="Swap source and destination">
+                <i class="bi bi-arrow-left-right"></i>
+              </button>
+            </div>
+
+            <div class="col-lg-3 col-md-5 position-relative">
+              <label for="toStop" class="form-label">To</label>
+              <div class="input-icon-wrap">
+                <i class="bi bi-geo-alt-fill to-dot"></i>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="toStop"
+                  value="Mangaluru"
+                  placeholder="Enter destination stop"
+                  autocomplete="off"
+                  aria-autocomplete="list"
+                  aria-controls="toAutocomplete"
+                  required
+                >
+              </div>
+              <ul id="toAutocomplete" class="autocomplete-list" role="listbox" aria-label="Destination stop suggestions"></ul>
+            </div>
+
+            <div class="col-lg-3 col-md-6">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="journeyDate" class="form-label mb-0">Journey Date</label>
+                <div class="date-quick-pills">
+                  <button type="button" class="date-pill active" id="dateTodayBtn">Today</button>
+                  <button type="button" class="date-pill" id="dateTomorrowBtn">Tomorrow</button>
+                </div>
+              </div>
+              <div class="input-icon-wrap">
+                <i class="bi bi-calendar3"></i>
+                <input type="date" class="form-control" id="journeyDate" required>
+              </div>
+              <div id="preferredDepartureWrap" class="mt-2 d-none">
+                <label for="preferredDepartureTime" class="form-label mb-1">Preferred departure time (optional)</label>
+                <input type="time" class="form-control" id="preferredDepartureTime" aria-describedby="preferredDepartureHelp">
+                <small id="preferredDepartureHelp" class="form-text text-muted">Only buses that have not departed will be shown.</small>
+              </div>
+            </div>
+
+            <div class="col-lg-2 col-md-6">
+              <button class="btn btn-primary search-btn w-100" id="searchBtn" type="submit">
+                <span class="btn-label"><i class="bi bi-search me-2"></i>Search Buses</span>
+                <span class="btn-loading d-none">
+                  <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Searching...
+                </span>
+              </button>
+            </div>
+          </form>
+
+          <div class="quick-try-bar">
+            <span class="quick-try-label"><i class="bi bi-lightning-charge-fill me-1"></i>Try sample search:</span>
+            <button type="button" class="quick-try-chip" data-from="Udupi" data-to="Mangaluru">Udupi → Mangaluru</button>
+            <button type="button" class="quick-try-chip" data-from="Kaup" data-to="Surathkal">Kaup → Surathkal</button>
+            <button type="button" class="quick-try-chip" data-from="Manipal" data-to="Katapady">Manipal → Katapady (Connecting)</button>
+            <button type="button" class="quick-try-chip" data-from="Mangaluru" data-to="Udupi">Mangaluru → Udupi</button>
+          </div>
+
+          <div id="searchMessage" class="search-message" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dynamic Search Results Section (Revealed on Search) -->
+    <section class="search-results-section d-none" id="searchResultsSection" aria-live="polite">
+      <div class="container">
+        <div class="results-banner">
+          <div>
+            <span class="section-kicker">JOURNEY RESULTS</span>
+            <h2 id="resultsTitle" class="mb-1">Udupi → Mangaluru</h2>
+            <p id="resultsSubtitle" class="mb-0 text-muted small"></p>
+          </div>
+          <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" id="clearResultsBtn">
+            <i class="bi bi-x-lg me-1"></i>Clear results
+          </button>
+        </div>
+        <div id="searchResultsBody" class="mt-4"></div>
+      </div>
+    </section>
+
+    <section class="quick-section section-space" id="favorite-routes-section">
+      <div class="container">
+        <div class="section-heading mb-4">
+          <div>
+            <span class="section-kicker">YOUR SAVED TRIPS</span>
+            <h2>Favourite Routes</h2>
+          </div>
+          <p>Keep the bus services you use most close at hand.</p>
+        </div>
+        <div id="favoriteRoutesList" class="favorite-routes-list" aria-live="polite">
+          <p class="small text-muted mb-0">Loading your favourite routes…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- A. Quick Access Section -->
+    <section class="quick-section section-space" id="quick-access">
+      <div class="container">
+        <div class="section-heading mb-4">
+          <div>
+            <span class="section-kicker">QUICK ACCESS</span>
+            <h2>Everything you need for the trip</h2>
+          </div>
+          <p>Jump directly to search, sample departures, intermediate route stops, or nearby bus stands.</p>
+        </div>
+        <div class="row g-3 g-md-4">
+          <div class="col-6 col-lg-3">
+            <a class="quick-card" href="#plan" data-quick-action="focus-search">
+              <span class="quick-icon blue"><i class="bi bi-search"></i></span>
+              <strong>Find Buses</strong>
+              <small>Search direct &amp; connecting trips</small>
+              <i class="bi bi-arrow-up-right card-arrow"></i>
+            </a>
+          </div>
+          <div class="col-6 col-lg-3">
+            <a class="quick-card" href="#upcoming-buses" data-show-upcoming>
+              <span class="quick-icon purple"><i class="bi bi-clock-history"></i></span>
+              <strong>Upcoming Buses</strong>
+              <small>Browse sample schedules</small>
+              <i class="bi bi-arrow-up-right card-arrow"></i>
+            </a>
+          </div>
+          <div class="col-6 col-lg-3">
+            <a class="quick-card" href="#nearby">
+              <span class="quick-icon green"><i class="bi bi-geo-alt"></i></span>
+              <strong>Nearby Bus Stops</strong>
+              <small>Explore stands on the corridor</small>
+              <i class="bi bi-arrow-up-right card-arrow"></i>
+            </a>
+          </div>
+          <div class="col-6 col-lg-3">
+            <a class="quick-card" href="#popular-routes">
+              <span class="quick-icon orange"><i class="bi bi-signpost-split"></i></span>
+              <strong>Plan a Route</strong>
+              <small>Inspect intermediate stop timelines</small>
+              <i class="bi bi-arrow-up-right card-arrow"></i>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B. Popular Routes Section -->
+    <section class="routes-section section-space" id="popular-routes">
+      <div class="container">
+        <div class="section-heading mb-4">
+          <div>
+            <span class="section-kicker">CORRIDOR HIGHLIGHTS</span>
+            <h2>Popular Routes</h2>
+          </div>
+          <span class="sample-note"><i class="bi bi-database me-1"></i>Illustrative route guide</span>
+        </div>
+        <div class="row g-3 g-md-4" id="popularRoutesGrid"></div>
+      </div>
+    </section>
+
+    <!-- C. Upcoming Buses Section -->
+    <section class="schedules-section section-space" id="upcoming-buses">
+      <div class="container">
+        <div class="section-heading mb-3">
+          <div>
+            <span class="section-kicker">SAMPLE TIMETABLE</span>
+            <h2>Upcoming Buses</h2>
+          </div>
+          <button type="button" class="btn btn-outline-primary rounded-pill" id="toggleUpcomingBuses" aria-expanded="false" aria-controls="upcomingBusesContent">Upcoming Buses</button>
+        </div>
+        <div id="upcomingBusesContent" class="d-none">
+          <div class="schedule-filters" role="group" aria-label="Filter upcoming buses">
+            <button type="button" class="filter-chip active" data-filter="all">All</button>
+            <button type="button" class="filter-chip" data-filter="Express">Express</button>
+            <button type="button" class="filter-chip" data-filter="Service">Service</button>
+            <button type="button" class="filter-chip" data-filter="Shuttle">Shuttle</button>
+            <button type="button" class="filter-chip" data-filter="southbound">Towards Mangaluru</button>
+            <button type="button" class="filter-chip" data-filter="northbound">Towards Udupi</button>
+          </div>
+          <div class="row g-3 g-md-4" id="upcomingBusesGrid"></div>
+          <div class="demo-disclaimer mt-4">
+            <i class="bi bi-info-circle-fill me-2"></i>
+            These are illustrative sample schedules for the SmartBus frontend prototype. They are not verified real-world timings or live GPS tracking.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- D. Why SmartBus? Section -->
+    <section class="features-section section-space" id="features">
+      <div class="container">
+        <div class="section-heading mb-4">
+          <div>
+            <span class="section-kicker">WHY SMARTBUS?</span>
+            <h2>Designed around coastal bus commuters</h2>
+          </div>
+          <p>Focused on private bus clarity along Udupi and Mangaluru — built modularly for Django &amp; PostgreSQL.</p>
+        </div>
+        <div class="row g-3 g-md-4">
+          <div class="col-md-6 col-lg-3">
+            <article class="feature-card">
+              <span class="feature-icon"><i class="bi bi-compass"></i></span>
+              <h3>Easy journey planning</h3>
+              <p>Search any boarding and alighting stop along the corridor with instant validation and stop autocomplete.</p>
+            </article>
+          </div>
+          <div class="col-md-6 col-lg-3">
+            <article class="feature-card">
+              <span class="feature-icon"><i class="bi bi-signpost-2"></i></span>
+              <h3>Route information</h3>
+              <p>Inspect every intermediate stop, landmark, and estimated offset before heading to the bus stand.</p>
+            </article>
+          </div>
+          <div class="col-md-6 col-lg-3">
+            <article class="feature-card">
+              <span class="feature-icon"><i class="bi bi-arrow-left-right"></i></span>
+              <h3>Connecting bus suggestions</h3>
+              <p>Get 1-transfer journey options at hubs like Udupi or Kaup when a direct bus isn't available.</p>
+            </article>
+          </div>
+          <div class="col-md-6 col-lg-3">
+            <article class="feature-card">
+              <span class="feature-icon"><i class="bi bi-geo-alt"></i></span>
+              <h3>Bus stop discovery</h3>
+              <p>Explore nearby boarding stands, landmarks, and passing routes across Udupi and Dakshina Kannada.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- E. Nearby Bus Stops Section -->
+    <section class="nearby-section section-space" id="nearby">
+      <div class="container">
+        <div class="nearby-box">
+          <div class="nearby-copy">
+            <span class="section-kicker">NEARBY BUS STOPS</span>
+            <h2>Nearby Bus Stops</h2>
+            <p>
+              Start live location tracking to keep the nearest bus stops up to date. Your location is sent only to the nearby-stops service and is not saved by SmartBus.
+            </p>
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+              <button class="btn btn-light" id="locationButton" type="button">
+                <i class="bi bi-crosshair me-2"></i><span id="locationButtonLabel">Track My Live Location</span>
+              </button>
+              <span id="nearbyLoading" class="spinner-border spinner-border-sm text-light d-none" role="status" aria-label="Loading"></span>
+              <small id="locationStatus" class="location-status" aria-live="polite">Your browser asks for location access when you start tracking.</small>
+            </div>
+            <div id="missingCoordinatesNotice" class="small text-light mb-3" aria-live="polite"></div>
+            <div id="nearbyResults" class="nearby-results" aria-live="polite"></div>
+
+            <!-- Selected Stop Details Card -->
+            <div class="selected-stop-card" id="selectedStopCard" hidden>
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div>
+                  <span class="badge bg-info-subtle text-info-emphasis rounded-pill mb-1" id="stopAreaBadge">Selected Stop</span>
+                  <h3 class="h5 mb-0 text-white" id="stopTitle">Select a nearby stop</h3>
+                  <small class="text-light-blue" id="stopLandmark"></small>
+                </div>
+                <span class="stop-routes-count" id="stopRoutesCount">Verified stop</span>
+              </div>
+              <div class="stop-departures-preview" id="stopDeparturesPreview"></div>
+              <div class="d-flex flex-wrap gap-2 mt-3">
+                <button type="button" class="btn btn-sm btn-light" id="viewSelectedStopInfo">
+                  <i class="bi bi-info-circle me-1"></i>Stop Information
+                </button>
+                <button type="button" class="btn btn-sm btn-sky-action" id="setStopAsFrom">
+                  <i class="bi bi-box-arrow-in-right me-1"></i>Set as From
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-light" id="setStopAsTo">
+                  <i class="bi bi-geo-alt me-1"></i>Set as To
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="nearby-map" id="interactiveMap" aria-label="Map showing your location and nearby bus stops"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- F. Footer with Navigation, Project Info & Contact/Feedback -->
+  <footer class="footer" id="footer">
+    <div class="container">
+      <div class="row gy-4 pb-4 border-bottom border-white border-opacity-10">
+        <div class="col-lg-4 col-md-6">
+          <a class="footer-brand d-inline-flex align-items-center gap-2" href="#home">
+            <span class="footer-brand-icon"><i class="bi bi-bus-front-fill"></i></span>
+            <span>SmartBus</span>
+          </a>
+          <p class="mt-2 mb-3 footer-desc">
+            Intelligent private bus journey planner focused on the Udupi – Mangaluru coastal corridor, Karnataka. Designed as a clean, modular frontend ready for Python Django &amp; PostgreSQL.
+          </p>
+          <div class="tech-badges">
+            <span>HTML5 &amp; CSS3</span>
+            <span>Bootstrap 5</span>
+            <span>Modular JS</span>
+            <span>Django-Ready API</span>
+          </div>
+        </div>
+
+        <div class="col-lg-3 col-md-6">
+          <h3 class="footer-heading">Navigation</h3>
+          <ul class="footer-links list-unstyled">
+            <li><a href="#home"><i class="bi bi-chevron-right"></i>Home &amp; Search</a></li>
+            <li><a href="#popular-routes"><i class="bi bi-chevron-right"></i>Popular Routes</a></li>
+            <li><a href="#upcoming-buses" data-show-upcoming><i class="bi bi-chevron-right"></i>Upcoming Buses</a></li>
+            <li><a href="#features"><i class="bi bi-chevron-right"></i>Why SmartBus?</a></li>
+            <li><a href="#nearby"><i class="bi bi-chevron-right"></i>Nearby Bus Stops</a></li>
+            <li><a id="footerAdminLoginLink" href="#"><i class="bi bi-chevron-right"></i>Admin Login</a></li>
+          </ul>
+        </div>
+
+        <div class="col-lg-5 col-md-12">
+          <h3 class="footer-heading">Contact &amp; Route Feedback</h3>
+          <p class="footer-feedback-note">Suggest a missing stop or report schedule feedback for the Udupi–Mangaluru pilot.</p>
+          <form id="feedbackForm" class="row g-2" novalidate>
+            <div class="col-sm-6">
+              <input type="text" class="form-control form-control-sm footer-input" id="feedbackName" placeholder="Your name" required>
+            </div>
+            <div class="col-sm-6">
+              <input type="email" class="form-control form-control-sm footer-input" id="feedbackEmail" placeholder="Email (optional)">
+            </div>
+            <div class="col-12">
+              <div class="input-group input-group-sm">
+                <input type="text" class="form-control footer-input" id="feedbackText" placeholder="Suggest a bus stop, route, or share feedback..." required>
+                <button class="btn btn-primary px-3" type="submit">Send</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center pt-3 gap-2">
+        <p class="copyright mb-0">&copy; <span id="year"></span> SmartBus – Intelligent Bus Journey Planner · Engineering Project Prototype</p>
+        <p class="copyright mb-0">Sample data only · Not for live ticketing or real-time tracking</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Route / Schedule Details Modal -->
+  <div class="modal fade" id="routeDetailsModal" tabindex="-1" aria-labelledby="routeModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content border-0 shadow-lg rounded-4">
+        <div class="modal-header border-bottom-0 pb-1">
+          <div>
+            <span class="section-kicker" id="routeModalKicker">ROUTE DETAILS</span>
+            <h2 class="modal-title h5 fw-bold text-navy" id="routeModalTitle">Udupi → Mangaluru</h2>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body pt-2" id="routeModalBody"></div>
+        <div class="modal-footer border-top-0 pt-0">
+          <button type="button" class="btn btn-light btn-sm rounded-pill px-3" data-bs-dismiss="modal">Close</button>
+          <a href="route-map.html" class="btn btn-outline-primary btn-sm rounded-pill px-3" id="modalOpenMapLink">
+            <i class="bi bi-map me-1"></i>Open Route Map
+          </a>
+          <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" id="modalPlanRouteBtn">
+            <i class="bi bi-search me-1"></i>Search This Route
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/busData.js"></script>
+  <script src="js/apiService.js"></script>
+  <script src="js/googleMapsLoader.js"></script>
+  <script src="js/main.js?v=nearby-stops-4"></script>
+</body>
+</html>

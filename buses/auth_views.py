@@ -1,0 +1,101 @@
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth.decorators import login_required
+from django.db.models import Q
+from django.http import HttpResponseForbidden
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .forms import LoginForm, RegistrationForm
+from .models import Announcement, BusService, BusStop, ServiceStopTiming
+
+User = get_user_model()
+
+
+def _login_user(request, admin_only=False):
+    form = LoginForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        identity = form.cleaned_data["identity"].strip()
+        username = identity
+        if "@" in identity:
+            account = User.objects.filter(email__iexact=identity).first()
+            username = account.get_username() if account else identity
+        user = authenticate(request, username=username, password=form.cleaned_data["password"])
+        permitted = user and (user.is_staff and user.is_active if admin_only else not user.is_staff and user.is_active)
+        if permitted:
+            login(request, user)
+            if admin_only:
+                return redirect("smartbus-admin-dashboard")
+            return redirect("smartbus-user-home")
+        messages.error(request, "Those sign-in details could not be verified for this login type.")
+    return form
+
+
+def admin_login(request):
+    if request.user.is_authenticated:
+        if request.user.is_staff:
+            return redirect("smartbus-admin-dashboard")
+        return HttpResponseForbidden("Passenger accounts cannot use administrator sign-in.")
+    form = _login_user(request, admin_only=True)
+    if not hasattr(form, "fields"):
+        return form
+    return render(request, "buses/auth/admin_login.html", {"form": form})
+
+
+def user_login(request):
+    if request.user.is_authenticated:
+        if request.user.is_staff:
+            return redirect("smartbus-admin-dashboard")
+        return redirect("smartbus-user-home")
+    form = _login_user(request)
+    if not hasattr(form, "fields"):
+        return form
+    return render(request, "buses/auth/user_login.html", {"form": form})
+
+
+def register(request):
+    if request.user.is_authenticated:
+        return redirect("smartbus-admin-dashboard" if request.user.is_staff else "smartbus-user-home")
+    form = RegistrationForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = form.save()
+        login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+        return redirect("smartbus-user-home")
+    return render(request, "buses/auth/register.html", {"form": form})
+
+
+@login_required(login_url="smartbus-user-login")
+def user_home(request):
+    if request.user.is_staff:
+        return redirect("smartbus-admin-dashboard")
+    now = timezone.now()
+    announcements = Announcement.objects.filter(
+        is_published=True,
+        published_at__lte=now,
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).select_related("service", "stop")[:20]
+    return render(request, "buses/auth/user_home.html", {
+        "planner_url": settings.SMARTBUS_FRONTEND_URL,
+        "announcements": announcements,
+    })
+
+
+@login_required(login_url="smartbus-admin-login")
+def admin_dashboard(request):
+    if not request.user.is_staff:
+        return HttpResponseForbidden("Administrator access is required.")
+    return render(request, "buses/auth/admin_dashboard.html", {
+        "service_count": BusService.objects.count(),
+        "stop_count": BusStop.objects.count(),
+        "timing_count": ServiceStopTiming.objects.count(),
+        "announcement_count": Announcement.objects.count(),
+        "admin_url": reverse("admin:index"),
+    })
+
+
+@require_POST
+def logout_view(request):
+    logout(request)
+    return redirect("smartbus-user-login")

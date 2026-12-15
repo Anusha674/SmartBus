@@ -1,0 +1,51 @@
+"""
+URL configuration for smartbus_config project.
+
+The `urlpatterns` list routes URLs to views. For more information please see:
+    https://docs.djangoproject.com/en/6.1/topics/http/urls/
+Examples:
+Function views
+    1. Add an import:  from my_app import views
+    2. Add a URL to urlpatterns:  path('', views.home, name='home')
+Class-based views
+    1. Add an import:  from other_app.views import Home
+    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
+Including another URLconf
+    1. Import the include() function: from django.urls import include, path
+    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
+"""
+from django.contrib import admin
+from django.urls import path
+from buses import views as bus_views, favorite_views
+from buses import auth_views, admin_api
+
+urlpatterns = [
+    path('admin/', admin.site.urls),
+    path('auth/admin/login/', auth_views.admin_login, name='smartbus-admin-login'),
+    path('auth/admin/dashboard/', auth_views.admin_dashboard, name='smartbus-admin-dashboard'),
+    path('auth/user/login/', auth_views.user_login, name='smartbus-user-login'),
+    path('auth/user/register/', auth_views.register, name='smartbus-user-register'),
+    path('auth/user/home/', auth_views.user_home, name='smartbus-user-home'),
+    path('auth/logout/', auth_views.logout_view, name='smartbus-logout'),
+    path('api/admin/services/', admin_api.admin_services, name='api-admin-services'),
+    path('api/admin/services/<str:service_id>/', admin_api.admin_service_detail, name='api-admin-service-detail'),
+    path('api/admin/stops/', admin_api.admin_stops, name='api-admin-stops'),
+    path('api/admin/stops/<str:stop_id>/', admin_api.admin_stop_detail, name='api-admin-stop-detail'),
+    path('api/admin/timings/', admin_api.admin_timings, name='api-admin-timings'),
+    path('api/admin/timings/<str:timing_key>/', admin_api.admin_timing_detail, name='api-admin-timing-detail'),
+    path('api/stops/', bus_views.stops, name='api-stops'),
+    path('api/stops/<str:stop_id>/info/', bus_views.stop_information, name='api-stop-information'),
+    path('api/csrf/', bus_views.api_csrf_token, name='api-csrf-token'),
+    path('api/maps/config/', bus_views.google_maps_config, name='api-google-maps-config'),
+    path('api/maps/route/', bus_views.google_route, name='api-google-route'),
+    path('api/stops/nearby/', bus_views.nearby_stops, name='api-nearby-stops'),
+    path('api/buses/', bus_views.buses, name='api-buses'),
+    path('api/buses/<str:service_id>/stops/', bus_views.bus_stops, name='api-bus-stops'),
+    path('api/buses/<str:service_id>/route/', bus_views.bus_route, name='api-bus-route'),
+    path('api/journeys/', bus_views.journeys, name='api-journeys'),
+    path('api/favorites/', favorite_views.favorites, name='api-favorites'),
+    path('api/favorites/toggle/', favorite_views.toggle_favorite, name='api-favorite-toggle'),
+    path('api/departures/', bus_views.departures, name='api-departures'),
+    path('api/routes/popular/', bus_views.popular_routes, name='api-popular-routes'),
+    path('api/routes/<str:route_id>/', bus_views.popular_route_detail, name='api-route-detail'),
+]

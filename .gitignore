@@ -1,0 +1,20 @@
+# Environment & secret configuration files
+.env
+.env.*
+!.env.example
+js/config.local.js
+
+# Python / Django artifacts (for upcoming backend)
+__pycache__/
+*.py[cod]
+*.sqlite3
+venv/
+.venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+db_backups/
+
+# Runtime logs
+run_logs/
