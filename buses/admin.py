@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Announcement, BusService, BusStop, FareInfo, ServiceStopTiming
+from .models import Announcement, BusService, BusStop, ServiceStopTiming
 
 
 @admin.register(BusService)
@@ -28,14 +28,6 @@ class ServiceStopTimingAdmin(admin.ModelAdmin):
     list_filter = ("stop", "service__route")
     search_fields = ("service_stop_key", "service__service_id", "service__service_name", "stop__stop_name")
     ordering = ("service", "stop_sequence")
-
-
-@admin.register(FareInfo)
-class FareInfoAdmin(admin.ModelAdmin):
-    list_display = ("service", "source_stop", "destination_stop", "amount", "fare_type", "source_note", "updated_at")
-    list_filter = ("fare_type", "service__route")
-    search_fields = ("service__service_id", "service__service_name", "source_stop__stop_name", "destination_stop__stop_name")
-    autocomplete_fields = ("service", "source_stop", "destination_stop")
 
 
 @admin.register(Announcement)

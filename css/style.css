@@ -686,29 +686,6 @@ h1, h2, h3, .navbar-brand, .footer-brand {
   background: linear-gradient(160deg, #ffffff 45%, #f0f8ff 100%);
 }
 
-.fare-result-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px 10px;
-  padding: 9px 11px;
-  border: 1px solid #dce8f5;
-  border-radius: 11px;
-  background: #f8fbff;
-  color: #61758a;
-  font-size: .75rem;
-}
-
-.fare-result-line strong { color: var(--navy); text-align: right; }
-.fare-result-line small { grid-column: 1 / -1; font-size: .67rem; }
-
-.fare-route-detail {
-  padding: 9px 11px;
-  border: 1px solid #dce8f5;
-  border-radius: 11px;
-  background: #f8fbff;
-}
-
 .recommendation-badge {
   color: #075b9a;
   background: #dff1ff;

@@ -37,8 +37,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   const panelDeparture = document.getElementById("panelDeparture");
   const panelDestination = document.getElementById("panelDestination");
   const panelArrival = document.getElementById("panelArrival");
-  const panelFareAmount = document.getElementById("panelFareAmount");
-  const panelFareStatus = document.getElementById("panelFareStatus");
   const panelDuration = document.getElementById("panelDuration");
   const panelDurationSource = document.getElementById("panelDurationSource");
   const panelDistance = document.getElementById("panelDistance");
@@ -59,7 +57,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   const currentCoordsEl = document.getElementById("currentCoordsText");
 
   // ---------- State ----------
-  let mapEngine = "fallback"; // "google" | "fallback"
+  let mapEngine = "fallback"; // "google" | "leaflet" | "fallback"
+  let lMap = null;
+  let lOverlays = null;
+  let lStopMarkers = [];
+  let lBusMarker = null;
+  let lBounds = null;
+  let livePollTimer = null;
   let gMap = null;
   let gInfoWindow = null;
   let gStopMarkers = [];
@@ -207,7 +211,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const selectorFrom = searchFrom;
   const selectorTo = searchTo;
   const allSchedules = await SmartBusAPI.fetchAvailableBuses(
-    selectorFrom && selectorTo ? { from: selectorFrom, to: selectorTo } : {}
+    selectorFrom && selectorTo ? { from: selectorFrom, to: selectorTo, summary: "1" } : { summary: "1" }
   );
   busSelector.innerHTML = allSchedules
     .map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.busName)} (${escapeHtml(b.from)} → ${escapeHtml(b.to)})</option>`)
@@ -237,12 +241,261 @@ document.addEventListener("DOMContentLoaded", async () => {
       googleMapEl.classList.remove("d-none");
       fallbackMapEl.classList.add("d-none");
     } catch (error) {
-      mapEngine = "fallback";
-      googleMapEl.classList.add("d-none");
-      fallbackMapEl.classList.remove("d-none");
-      mapUnavailableMessage.classList.add("d-none");
-      showNotice(`<strong>Google Maps is unavailable:</strong> ${escapeHtml(error.message)} Showing a schematic using saved stop coordinates; it is not a road map.`);
+      if (window.L) {
+        initLeafletMap();
+      } else {
+        mapEngine = "fallback";
+        googleMapEl.classList.add("d-none");
+        fallbackMapEl.classList.remove("d-none");
+        mapUnavailableMessage.classList.add("d-none");
+        showNotice(`<strong>Google Maps is unavailable:</strong> ${escapeHtml(error.message)} Showing a schematic using saved stop coordinates; it is not a road map.`);
+      }
     }
+  }
+
+  function initLeafletMap() {
+    mapEngine = "leaflet";
+    googleMapEl.classList.remove("d-none");
+    fallbackMapEl.classList.add("d-none");
+    mapUnavailableMessage.classList.add("d-none");
+    if (!lMap) {
+      lMap = L.map(googleMapEl, { zoomControl: true }).setView([13.48, 74.71], 11);
+      const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"
+      });
+      const satLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 19,
+        attribution: "Tiles &copy; Esri"
+      });
+      streetLayer.addTo(lMap);
+      L.control.layers({ "Street Map": streetLayer, "Satellite": satLayer }).addTo(lMap);
+      lOverlays = L.layerGroup().addTo(lMap);
+    }
+    setTimeout(() => lMap && lMap.invalidateSize(), 60);
+    noticeBanner.classList.add("d-none");
+  }
+
+  function stopLivePolling() {
+    if (livePollTimer) {
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+  }
+
+  function createLeafletBusIcon() {
+    return L.divIcon({
+      className: "smartbus-leaflet-bus-icon",
+      html: `<div style="width:36px;height:36px;border-radius:50%;background:#0b5ed7;color:#fff;border:3px solid #fff;box-shadow:0 4px 12px rgba(11,94,215,0.45);display:flex;align-items:center;justify-content:center;font-size:17px;"><i class="bi bi-bus-front-fill"></i></div>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18]
+    });
+  }
+
+  function placeLeafletBus(lat, lng, popupHtml = "") {
+    if (!lMap || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    currentBusLatLng = { lat, lng };
+    if (!lBusMarker) {
+      lBusMarker = L.marker([lat, lng], { icon: createLeafletBusIcon(), zIndexOffset: 1000 }).addTo(lMap);
+    } else {
+      lBusMarker.setLatLng([lat, lng]);
+    }
+    if (popupHtml) lBusMarker.bindPopup(popupHtml);
+    centerBusBtn.classList.remove("d-none");
+    currentCoordsEl.textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  }
+
+  function interpolateRoadPoint(fraction) {
+    if (!gRoutePath.length) return null;
+    const f = Math.max(0, Math.min(1, fraction));
+    const targetDist = f * gRouteLengthMeters;
+    for (let i = 1; i < gRouteCumulativeMeters.length; i++) {
+      if (gRouteCumulativeMeters[i] >= targetDist) {
+        const segStart = gRouteCumulativeMeters[i - 1];
+        const segLen = Math.max(1e-6, gRouteCumulativeMeters[i] - segStart);
+        const r = (targetDist - segStart) / segLen;
+        const a = gRoutePath[i - 1];
+        const b = gRoutePath[i];
+        return { lat: a.lat + (b.lat - a.lat) * r, lng: a.lng + (b.lng - a.lng) * r };
+      }
+    }
+    return gRoutePath[gRoutePath.length - 1];
+  }
+
+  function haversineMeters(a, b) {
+    const R = 6371008.8;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLng = toRad(b.lng - a.lng);
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+  }
+
+  function formatEta(seconds) {
+    const s = Math.max(0, Math.round(seconds || 0));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return mins > 0 ? `${mins} min ${rem}s` : `${rem}s`;
+  }
+
+  async function pollLiveBusStatus(routeData) {
+    if (!routeData || !routeData.busId || simulationPlaying) return;
+    try {
+      const cfg = window.SMARTBUS_CONFIG || {};
+      const base = String(cfg.API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
+      const params = new URLSearchParams({
+        service_id: routeData.busId,
+        from: routeData.from || "",
+        to: routeData.to || ""
+      });
+      const res = await fetch(`${base}/maps/live/?${params.toString()}`, { headers: { Accept: "application/json" } });
+      if (!res.ok) return;
+      const live = await res.json();
+      lastGpsUpdateEl.textContent = `${live.server_time} IST`;
+      const progress = Math.max(0, Math.min(1, Number(live.progress) || 0));
+
+      if (live.status === "in_transit") {
+        trackingStatusBadge.className = "tracking-pill live";
+        trackingStatusBadge.innerHTML = `<span class="status-dot"></span>Real-time (Schedule)`;
+        trackingStatusMessage.textContent = `Between ${live.current_stop} and ${live.next_stop}. ETA next stop: ${formatEta(live.eta_next_seconds)}.`;
+        const pt = interpolateRoadPoint(progress) || (Number.isFinite(live.lat) && Number.isFinite(live.lng) ? { lat: live.lat, lng: live.lng } : null);
+        if (pt && mapEngine === "leaflet") {
+          placeLeafletBus(pt.lat, pt.lng, `<strong>${escapeHtml(routeData.busName)}</strong><br>En route to <b>${escapeHtml(live.next_stop)}</b><br>ETA: ${formatEta(live.eta_next_seconds)}<br><small>Real-time IST schedule (${live.server_time})</small>`);
+        }
+        updateJourneyProgress(progress, { started: true, message: `Real-time position (${live.server_time} IST): approaching ${live.next_stop}.` });
+      } else if (live.status === "before_departure") {
+        trackingStatusBadge.className = "tracking-pill unavailable";
+        trackingStatusBadge.innerHTML = `<span class="status-dot"></span>Scheduled`;
+        trackingStatusMessage.textContent = `Departs ${live.current_stop} in ${formatEta(live.starts_in_seconds)}. Current time: ${live.server_time} IST.`;
+        const pt = gRoutePath[0] || (Number.isFinite(live.lat) && Number.isFinite(live.lng) ? { lat: live.lat, lng: live.lng } : null);
+        if (pt && mapEngine === "leaflet") {
+          placeLeafletBus(pt.lat, pt.lng, `<strong>${escapeHtml(routeData.busName)}</strong><br>At ${escapeHtml(live.current_stop)}<br><small>Starts in ${formatEta(live.starts_in_seconds)}</small>`);
+        }
+        updateJourneyProgress(0, { started: false, message: `Scheduled to depart in ${formatEta(live.starts_in_seconds)} (IST ${live.server_time}). Press Play to preview.` });
+      } else if (live.status === "completed") {
+        trackingStatusBadge.className = "tracking-pill unavailable";
+        trackingStatusBadge.innerHTML = `<span class="status-dot"></span>Trip completed`;
+        trackingStatusMessage.textContent = `Scheduled trip finished at ${live.current_stop}. Current time: ${live.server_time} IST.`;
+        const pt = gRoutePath[gRoutePath.length - 1] || (Number.isFinite(live.lat) && Number.isFinite(live.lng) ? { lat: live.lat, lng: live.lng } : null);
+        if (pt && mapEngine === "leaflet") {
+          placeLeafletBus(pt.lat, pt.lng, `<strong>${escapeHtml(routeData.busName)}</strong><br>Arrived at ${escapeHtml(live.current_stop)}`);
+        }
+        updateJourneyProgress(1, { started: true, message: `Completed at ${live.current_stop} (IST ${live.server_time}). Press Play to replay route.` });
+      }
+    } catch (err) {
+      // Keep map functional even if live poll fails briefly.
+    }
+  }
+
+  async function renderLeafletRoute(routeData) {
+    stopLivePolling();
+    if (!lMap) initLeafletMap();
+    lOverlays.clearLayers();
+    lStopMarkers = [];
+    if (lBusMarker) {
+      lMap.removeLayer(lBusMarker);
+      lBusMarker = null;
+    }
+    const validStops = (routeData.stops || []).filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng));
+    if (!validStops.length) {
+      showNotice("No verified coordinates are available for this route.");
+      return;
+    }
+
+    let pathCoords = validStops.map((s) => ({ lat: s.lat, lng: s.lng }));
+    let routeProvider = "stops_fallback";
+    let distanceMeters = 0;
+    let durationText = routeData.duration || "";
+
+    try {
+      const road = await SmartBusAPI.getGoogleRoute({ busId: routeData.busId, from: routeData.from, to: routeData.to });
+      if (Array.isArray(road.coordinates) && road.coordinates.length >= 2) {
+        pathCoords = road.coordinates.map(([lat, lng]) => ({ lat: Number(lat), lng: Number(lng) }));
+        routeProvider = road.provider || "osrm";
+      }
+      if (Number.isFinite(road.distance_meters) && road.distance_meters > 0) {
+        distanceMeters = road.distance_meters;
+        panelDistance.textContent = `${(distanceMeters / 1000).toFixed(1)} km`;
+        panelDistanceSource.textContent = routeProvider === "osrm" ? "OSRM road route" : (routeProvider === "google" ? "Google Routes" : "Stop distance");
+      }
+      if (road.duration && String(road.duration).endsWith("s")) {
+        const secs = parseInt(road.duration, 10);
+        if (Number.isFinite(secs) && secs > 0) {
+          const mins = Math.round(secs / 60);
+          durationText = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`;
+          panelDuration.textContent = durationText;
+          panelDurationSource.textContent = routeProvider === "osrm" ? "Real road ETA" : "Road estimate";
+        }
+      }
+    } catch (err) {
+      // Fallback to straight stop-to-stop line
+    }
+
+    // Store cumulative path for smooth animation & real-time interpolation
+    gRoutePath = pathCoords;
+    gRouteCumulativeMeters = [0];
+    for (let i = 1; i < pathCoords.length; i++) {
+      gRouteCumulativeMeters.push(gRouteCumulativeMeters[i - 1] + haversineMeters(pathCoords[i - 1], pathCoords[i]));
+    }
+    gRouteLengthMeters = gRouteCumulativeMeters[gRouteCumulativeMeters.length - 1] || 1;
+    // Guarantee distance & ETA are always displayed even if external routing falls back.
+    if (!distanceMeters && gRouteLengthMeters > 0) {
+      distanceMeters = gRouteLengthMeters;
+      panelDistance.textContent = `${(distanceMeters / 1000).toFixed(1)} km`;
+      panelDistanceSource.textContent = "Estimated stop distance";
+    }
+    if (!durationText && distanceMeters > 0) {
+      const estMins = Math.max(1, Math.round((distanceMeters / 1000) / 35 * 60));
+      durationText = estMins >= 60 ? `${Math.floor(estMins / 60)}h ${estMins % 60}m` : `${estMins} min`;
+      panelDuration.textContent = durationText;
+      panelDurationSource.textContent = "Estimated travel time";
+    }
+    gRouteStopProgress = validStops.map((s) => {
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < pathCoords.length; i++) {
+        const d = haversineMeters({ lat: s.lat, lng: s.lng }, pathCoords[i]);
+        if (d < bestDist) { bestDist = d; bestIdx = i; }
+      }
+      return gRouteCumulativeMeters[bestIdx] / gRouteLengthMeters;
+    });
+
+    // Draw road polyline (casing + bright primary line)
+    const latlngs = pathCoords.map((p) => [p.lat, p.lng]);
+    L.polyline(latlngs, { color: "#0b3b68", weight: 8, opacity: 0.35 }).addTo(lOverlays);
+    L.polyline(latlngs, { color: "#0d6efd", weight: 5, opacity: 0.95 }).addTo(lOverlays);
+
+    // Draw numbered stop markers
+    validStops.forEach((stop, idx) => {
+      const isStart = idx === 0;
+      const isEnd = idx === validStops.length - 1;
+      const bg = isStart ? "#198754" : (isEnd ? "#fd7e14" : "#0d6efd");
+      const icon = L.divIcon({
+        className: "smartbus-leaflet-stop-icon",
+        html: `<div style="width:26px;height:26px;border-radius:50%;background:${bg};color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;">${idx + 1}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+      });
+      const marker = L.marker([stop.lat, stop.lng], { icon }).addTo(lOverlays);
+      const timeText = [stop.arrival && `Arr: ${stop.arrival}`, stop.departure && `Dep: ${stop.departure}`].filter(Boolean).join(" · ") || "Scheduled stop";
+      marker.bindPopup(`<strong>${escapeHtml(stop.name)}</strong><br><small>Stop #${stop.order || (idx + 1)} · ${escapeHtml(timeText)}</small><br><small class="text-muted">${stop.lat.toFixed(5)}, ${stop.lng.toFixed(5)}</small>`);
+      lStopMarkers[idx] = marker;
+    });
+
+    lBounds = L.latLngBounds(latlngs);
+    lMap.fitBounds(lBounds, { padding: [42, 42] });
+    setTimeout(() => lMap && lMap.invalidateSize(), 60);
+
+    // Enable interactive Play/Pause simulation
+    simulatedBusToggle.disabled = false;
+    simulationStatus.textContent = routeProvider === "osrm"
+      ? "Road route loaded via OpenStreetMap / OSRM. Showing real-time IST status; press Play to simulate."
+      : "Showing saved stop route and real-time IST status. Press Play to simulate.";
+    noticeBanner.classList.add("d-none");
+
+    // Start real-time IST schedule polling every 5 seconds
+    await pollLiveBusStatus(routeData);
+    livePollTimer = setInterval(() => pollLiveBusStatus(routeData), 5000);
   }
   // ---------- Google Maps Helpers ----------
   function clearGoogleOverlays() {
@@ -269,6 +522,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function setSimulatedPosition(position) {
+    if (mapEngine === "leaflet") {
+      placeLeafletBus(position.lat, position.lng, "<strong>Simulated Bus</strong><br><small>Following road route · Not live GPS</small>");
+      return;
+    }
     if (!gBusMarker) updateGoogleBusMarker(position);
     else if (gBusMarker.setPosition) gBusMarker.setPosition(position);
     else gBusMarker.position = position;
@@ -397,7 +654,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   async function toggleSimulation() {
-    if (!gRoutePath.length || mapEngine !== "google") return;
+    if (!gRoutePath.length || (mapEngine !== "google" && mapEngine !== "leaflet")) return;
     if (simulationPlaying) {
       simulationElapsedMs = Math.min(SIMULATION_DURATION_MS, (performance.now() - simulationStartedAt) * simulationSpeed);
       stopSimulation(false);
@@ -407,6 +664,39 @@ document.addEventListener("DOMContentLoaded", async () => {
         message: "Simulation paused. Progress is simulated and is not live GPS."
       });
       simulationStatus.textContent = "Simulation paused. This is not live GPS.";
+      return;
+    }
+
+    if (mapEngine === "leaflet") {
+      if (simulationElapsedMs >= SIMULATION_DURATION_MS) {
+        simulationElapsedMs = 0;
+        updateJourneyProgress(0, { started: false });
+      }
+      simulationPlaying = true;
+      simulationStartedAt = performance.now() - simulationElapsedMs / simulationSpeed;
+      simulatedBusToggle.innerHTML = '<i class="bi bi-pause-fill me-1"></i>Pause';
+      centerBusBtn.classList.remove("d-none");
+      simulationStatus.textContent = "Simulated bus is moving along the road route. Not live GPS.";
+
+      const animateLeaflet = (now) => {
+        if (!simulationPlaying) return;
+        simulationElapsedMs = Math.min(SIMULATION_DURATION_MS, (now - simulationStartedAt) * simulationSpeed);
+        const progress = simulationElapsedMs / SIMULATION_DURATION_MS;
+        const point = interpolateRoadPoint(progress);
+        if (point) setSimulatedPosition(point);
+        updateJourneyProgress(progress, { started: true });
+        persistSimulationState(true);
+        const stopIdx = gRouteStopProgress.findIndex((p) => p > progress);
+        const nextStop = stopIdx >= 0 ? activeRouteData?.stops?.[stopIdx] : null;
+        const nextLabel = nextStop ? nextStop.name : "Destination reached";
+        simulationStatus.textContent = `Next stop: ${nextLabel} (${simulationSpeed}x Simulation · Not live GPS)`;
+        if (progress < 1) simulationFrame = requestAnimationFrame(animateLeaflet);
+        else {
+          stopSimulation(false);
+          simulationStatus.textContent = "Simulation reached the destination. Press Play to replay.";
+        }
+      };
+      simulationFrame = requestAnimationFrame(animateLeaflet);
       return;
     }
 
@@ -927,6 +1217,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const stop = activeRouteData.stops[index];
     highlightStopInPanel(index);
 
+    if (mapEngine === "leaflet" && lMap && Number.isFinite(stop.lat) && Number.isFinite(stop.lng)) {
+      lMap.setView([stop.lat, stop.lng], Math.max(lMap.getZoom() || 12, 14), { animate: true });
+      const marker = lStopMarkers[index];
+      if (marker) marker.openPopup();
+      return;
+    }
+
     if (mapEngine === "google" && gMap) {
       gMap.panTo({ lat: stop.lat, lng: stop.lng });
       gMap.setZoom(Math.max(gMap.getZoom() || 11, 13));
@@ -961,16 +1258,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     panelDeparture.textContent = routeData.departure;
     panelDestination.textContent = routeData.to;
     panelArrival.textContent = routeData.arrival;
-    if (routeData.fare?.available && Number.isFinite(Number(routeData.fare.amount))) {
-      panelFareAmount.textContent = new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: routeData.fare.currency || "INR"
-      }).format(Number(routeData.fare.amount));
-      panelFareStatus.textContent = [routeData.fare.label, routeData.fare.sourceNote].filter(Boolean).join(" · ") || "Fare information available";
-    } else {
-      panelFareAmount.textContent = "Fare information not available";
-      panelFareStatus.textContent = "No verified fare record";
-    }
 
     panelDuration.textContent = routeData.duration || "Unavailable";
     panelDurationSource.textContent = routeData.duration ? "Sample timetable" : "Not provided";
@@ -1051,6 +1338,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function stopAllTracking() {
+    stopLivePolling();
     if (simulationPlaying) {
       simulationElapsedMs = Math.min(SIMULATION_DURATION_MS, (performance.now() - simulationStartedAt) * simulationSpeed);
       stopSimulation(false);
@@ -1072,6 +1360,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   fitRouteBtn.addEventListener("click", () => {
     if (mapEngine === "google" && gMap && gCurrentBounds) {
       gMap.fitBounds(gCurrentBounds, 48);
+    } else if (mapEngine === "leaflet" && lMap && lBounds) {
+      lMap.fitBounds(lBounds, { padding: [42, 42] });
     } else {
       fbView.scale = 1;
       fbView.tx = 0;
@@ -1085,6 +1375,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (mapEngine === "google" && gMap) {
       gMap.panTo(currentBusLatLng);
       gMap.setZoom(13);
+    } else if (mapEngine === "leaflet" && lMap) {
+      lMap.setView([currentBusLatLng.lat, currentBusLatLng.lng], 14);
     }
   });
 
@@ -1128,6 +1420,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       if (mapEngine === "google") {
         await renderGoogleRoute(data);
+      } else if (mapEngine === "leaflet") {
+        await renderLeafletRoute(data);
       } else {
         renderFallbackRoute(data);
         simulatedBusToggle.disabled = true;

@@ -3,7 +3,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -98,4 +98,21 @@ def admin_dashboard(request):
 @require_POST
 def logout_view(request):
     logout(request)
+    next_url = request.POST.get("next") or ""
+    if next_url == "frontend":
+        return redirect(settings.SMARTBUS_FRONTEND_URL)
     return redirect("smartbus-user-login")
+
+
+def auth_status(request):
+    """Return current session auth state and live registered passenger count."""
+    user = request.user
+    is_auth = bool(user.is_authenticated)
+    return JsonResponse({
+        "authenticated": is_auth,
+        "username": user.get_username() if is_auth else "",
+        "firstName": user.first_name if is_auth else "",
+        "fullName": user.get_full_name().strip() if is_auth else "",
+        "isStaff": bool(is_auth and user.is_staff),
+        "totalUsers": User.objects.filter(is_staff=False).count(),
+    })

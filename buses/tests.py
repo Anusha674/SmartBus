@@ -357,7 +357,9 @@ class StopInformationTests(TestCase):
 
     def test_future_stop_services_are_chronological_with_endpoints_times_and_sequence(self):
         selected_date = date(2026, 12, 15)
-        response = self._request(self.brahmavara, selected_date)
+        today = date(2026, 12, 14)
+        with patch("buses.views.timezone.localdate", return_value=today):
+            response = self._request(self.brahmavara, selected_date)
         self.assertEqual(response.status_code, 200)
         data = json.loads(response.content)
         self.assertEqual(data["stop"]["id"], "SI_BR")
@@ -380,9 +382,11 @@ class StopInformationTests(TestCase):
 
     def test_origin_destination_and_missing_coordinates_are_returned(self):
         future = date(2026, 12, 15)
-        origin = json.loads(self._request(self.udupi, future).content)
-        destination = json.loads(self._request(self.kundapura, future).content)
-        no_coordinates = json.loads(self._request(self.missing_coords, future).content)
+        today = date(2026, 12, 14)
+        with patch("buses.views.timezone.localdate", return_value=today):
+            origin = json.loads(self._request(self.udupi, future).content)
+            destination = json.loads(self._request(self.kundapura, future).content)
+            no_coordinates = json.loads(self._request(self.missing_coords, future).content)
         self.assertEqual(origin["services"][0]["sequence"], 1)
         self.assertEqual(destination["services"][0]["sequence"], 3)
         self.assertIsNone(no_coordinates["stop"]["latitude"])

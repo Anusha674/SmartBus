@@ -71,23 +71,152 @@ def _fare_for_segment(service_id, source_stop_id, destination_stop_id):
     return _fare_json(fare)
 
 
+def _resolve_journey_stop_alias(key):
+    aliases = {
+        "udupi": "udupi -service bus stand",
+        "kundapur": "kundapur-new bus stand",
+        "kundapura": "kundapur-new bus stand",
+        "brahmavar": "bramhavara",
+        "brahmavara": "bramhavara",
+    }
+    if key in aliases:
+        exists = any(_canonical_stop_name(s.stop_name) == key for s in BusStop.objects.all())
+        if not exists:
+            return aliases[key]
+    return key
+
+
+def _ordered_service_timings(service, points):
+    """Return service stops in geographic corridor order if workbook stop_sequence zig-zags."""
+    route_lower = (service.route or "").lower()
+    if len(points) < 3:
+        return points, False
+    with_coords = [p for p in points if p.stop.latitude is not None and p.stop.longitude is not None]
+    if len(with_coords) != len(points):
+        return points, False
+    lats = [float(p.stop.latitude) for p in points]
+    diffs = [lats[i + 1] - lats[i] for i in range(len(lats) - 1)]
+    total_var = sum(abs(d) for d in diffs)
+    coord_span = max(lats) - min(lats)
+    is_scrambled = coord_span > 0.05 and total_var > coord_span * 1.5
+    if not is_scrambled:
+        return points, False
+    if "udupi to kundapur" in route_lower:
+        return sorted(points, key=lambda p: float(p.stop.latitude)), True
+    if "kundapur to udupi" in route_lower:
+        return sorted(points, key=lambda p: float(p.stop.latitude), reverse=True), True
+    return points, False
+
+
+def _add_minutes_to_time(base_time, offset_minutes):
+    total = (base_time.hour * 60 + base_time.minute + round(offset_minutes)) % (24 * 60)
+    return time_type(total // 60, total % 60, base_time.second)
+
+
 def _journey_candidates(source_key, destination_key):
+    source_key = _resolve_journey_stop_alias(source_key)
+    destination_key = _resolve_journey_stop_alias(destination_key)
     results = []
     timings = ServiceStopTiming.objects.select_related("service", "stop").order_by(
         "service_id", "stop_sequence"
     )
+    source_stop_obj = next((s for s in BusStop.objects.all() if _canonical_stop_name(s.stop_name) == source_key), None)
+    dest_stop_obj = next((s for s in BusStop.objects.all() if _canonical_stop_name(s.stop_name) == destination_key), None)
+    src_lat = float(source_stop_obj.latitude) if (source_stop_obj and source_stop_obj.latitude is not None) else None
+    dst_lat = float(dest_stop_obj.latitude) if (dest_stop_obj and dest_stop_obj.latitude is not None) else None
+    in_corridor = (
+        src_lat is not None and dst_lat is not None
+        and abs(dst_lat - src_lat) > 0.002
+        and 13.32 <= src_lat <= 13.65 and 13.32 <= dst_lat <= 13.65
+    )
+
     for _, group in groupby(timings, key=lambda timing: timing.service_id):
-        points = list(group)
-        service = points[0].service
+        raw_points = list(group)
+        service = raw_points[0].service
+        points, was_reordered = _ordered_service_timings(service, raw_points)
+
+        # If stop_sequence was scrambled, preserve the service's real start->end clock
+        # window and interpolate stop times by actual cumulative road/haversine distance.
+        realigned_times = None
+        if was_reordered:
+            raw_first_t = raw_points[0].departure_time or raw_points[0].arrival_time
+            raw_last_t = raw_points[-1].arrival_time or raw_points[-1].departure_time
+            if raw_first_t and raw_last_t:
+                span_min = (raw_last_t.hour * 60 + raw_last_t.minute) - (raw_first_t.hour * 60 + raw_first_t.minute)
+                if span_min <= 0:
+                    span_min += 24 * 60
+                cum_km = [0.0]
+                for i in range(1, len(points)):
+                    a, b = points[i - 1].stop, points[i].stop
+                    cum_km.append(cum_km[-1] + haversine_km(float(a.latitude), float(a.longitude), float(b.latitude), float(b.longitude)))
+                total_km = cum_km[-1] or 1.0
+                # Ensure realistic NH-66 travel duration if workbook span is too tiny
+                if span_min < max(5, round(total_km * 1.1)):
+                    span_min = round(total_km * 1.5)
+                realigned_times = [_add_minutes_to_time(raw_first_t, span_min * (d / total_km)) for d in cum_km]
+
         starts = [i for i, t in enumerate(points) if _canonical_stop_name(t.stop.stop_name) == source_key]
+        # Many Kundapur-to-Udupi services begin at Shastri circle (Kundapur town center)
+        # without listing Kundapur-New bus stand explicitly.
+        if not starts and source_key == "kundapur-new bus stand" and "kundapur to udupi" in (service.route or "").lower():
+            starts = [i for i, t in enumerate(points) if _canonical_stop_name(t.stop.stop_name) == "shastri circle"]
         ends = [i for i, t in enumerate(points) if _canonical_stop_name(t.stop.stop_name) == destination_key]
         pair = next(((start, end) for start in starts for end in ends if start < end), None)
+
+        # Fallback: if an intermediate NH-66 stop isn't listed on this service explicitly,
+        # match when the service runs in the same direction and spans both coordinates.
+        via_corridor_match = False
+        if pair is None and in_corridor:
+            route_lower = (service.route or "").lower()
+            going_north = dst_lat > src_lat
+            if (going_north and "udupi to kundapur" in route_lower) or (not going_north and "kundapur to udupi" in route_lower):
+                p_lats = [float(p.stop.latitude) for p in points if p.stop.latitude is not None]
+                if p_lats:
+                    min_p, max_p = min(p_lats), max(p_lats)
+                    if min_p <= src_lat + 0.015 and src_lat - 0.015 <= max_p and min_p <= dst_lat + 0.015 and dst_lat - 0.015 <= max_p:
+                        if going_north:
+                            s_idx = max((i for i, p in enumerate(points) if p.stop.latitude is not None and float(p.stop.latitude) <= src_lat), default=0)
+                            e_idx = min((i for i, p in enumerate(points) if p.stop.latitude is not None and float(p.stop.latitude) >= dst_lat), default=len(points) - 1)
+                        else:
+                            s_idx = max((i for i, p in enumerate(points) if p.stop.latitude is not None and float(p.stop.latitude) >= src_lat), default=0)
+                            e_idx = min((i for i, p in enumerate(points) if p.stop.latitude is not None and float(p.stop.latitude) <= dst_lat), default=len(points) - 1)
+                        if s_idx < e_idx:
+                            pair = (s_idx, e_idx)
+                            via_corridor_match = True
         if pair is None:
             continue
         start, end = pair
         segment = points[start:end + 1]
         first, last = segment[0], segment[-1]
-        departure, arrival = first.departure_time, last.arrival_time
+        # Guard against scrambled workbook sequences returning opposite-direction buses.
+        if (
+            first.stop.latitude is not None
+            and last.stop.latitude is not None
+            and abs(float(last.stop.latitude) - float(first.stop.latitude)) > 0.002
+        ):
+            route_lower = (service.route or "").lower()
+            going_south = float(last.stop.latitude) < float(first.stop.latitude)
+            if "udupi to kundapur" in route_lower and going_south:
+                continue
+            if "kundapur to udupi" in route_lower and not going_south:
+                continue
+
+        if realigned_times:
+            departure = realigned_times[start]
+            arrival = realigned_times[end]
+            seg_json = []
+            for offset, t in enumerate(segment):
+                sj = _timing_json(t)
+                ts = _time(realigned_times[start + offset])
+                sj["order"] = offset + 1
+                sj["sequence"] = offset + 1
+                sj["arrival"] = ts
+                sj["departure"] = ts
+                sj["time"] = ts
+                seg_json.append(sj)
+        else:
+            departure, arrival = first.departure_time, last.arrival_time
+            seg_json = [_timing_json(t) for t in segment]
         if departure is None:
             continue
         results.append({
@@ -98,7 +227,7 @@ def _journey_candidates(source_key, destination_key):
             "fullRouteLabel": service.route, "originStop": first.stop.stop_name,
             "destinationStop": last.stop.stop_name,
             "departure": _time(departure), "arrival": _time(arrival),
-            "segmentStops": [_timing_json(t) for t in segment],
+            "segmentStops": seg_json,
             "stopsCount": len(segment), "intermediateCount": max(0, len(segment) - 2),
             "isPartialSegment": start > 0 or end < len(points) - 1,
             "_sourceStopId": first.stop_id,
@@ -287,9 +416,78 @@ def google_maps_config(request):
     })
 
 
+def _osrm_route(segment, route_label=""):
+    """Fetch a real road-following route between ordered stops from public OSRM.
+
+    If a service's imported stop_sequence zig-zags geographically along the
+    Udupi <-> Kundapura NH-66 corridor, sort waypoints monotonically by latitude
+    so the road line follows the real highway instead of backtracking.
+    """
+    label_lower = (route_label or "").lower()
+    ordered = list(segment)
+    if len(ordered) >= 3:
+        if "udupi to kundapur" in label_lower:
+            ordered = sorted(ordered, key=lambda item: float(item.stop.latitude))
+        elif "kundapur to udupi" in label_lower:
+            ordered = sorted(ordered, key=lambda item: float(item.stop.latitude), reverse=True)
+        else:
+            # Check if latitudes zig-zag significantly; if so, sort by corridor direction.
+            lats = [float(item.stop.latitude) for item in ordered]
+            diffs = [lats[i + 1] - lats[i] for i in range(len(lats) - 1)]
+            total_var = sum(abs(d) for d in diffs)
+            net_span = abs(lats[-1] - lats[0])
+            if net_span > 0.05 and total_var > net_span * 1.5:
+                ordered = sorted(ordered, key=lambda item: float(item.stop.latitude), reverse=(lats[-1] < lats[0]))
+
+    coords_str = ";".join(
+        f"{float(item.stop.longitude)},{float(item.stop.latitude)}" for item in ordered
+    )
+    osrm_url = (
+        f"https://router.project-osrm.org/route/v1/driving/{coords_str}"
+        "?overview=full&geometries=geojson"
+    )
+    req = Request(osrm_url, headers={"User-Agent": "SmartBus/1.0"})
+    try:
+        with urlopen(req, timeout=12) as response:
+            osrm_data = json.loads(response.read().decode("utf-8"))
+        route = (osrm_data.get("routes") or [None])[0]
+        raw_coords = (route or {}).get("geometry", {}).get("coordinates") or []
+        if route and raw_coords:
+            # GeoJSON is [lng, lat]; return [lat, lng] for Leaflet / Google Maps.
+            latlngs = [[float(lat), float(lng)] for lng, lat in raw_coords]
+            duration_s = route.get("duration")
+            return {
+                "provider": "osrm",
+                "coordinates": latlngs,
+                "encoded_polyline": None,
+                "distance_meters": round(route.get("distance", 0)),
+                "duration": f"{round(duration_s)}s" if duration_s is not None else None,
+            }
+    except Exception:
+        pass
+    # Fallback to exact stop coordinates so the map still renders cleanly.
+    total_km = 0.0
+    for idx in range(len(segment) - 1):
+        a, b = segment[idx].stop, segment[idx + 1].stop
+        total_km += haversine_km(float(a.latitude), float(a.longitude), float(b.latitude), float(b.longitude))
+    return {
+        "provider": "stops_fallback",
+        "coordinates": [[float(item.stop.latitude), float(item.stop.longitude)] for item in segment],
+        "encoded_polyline": None,
+        "distance_meters": round(total_km * 1000),
+        "duration": None,
+    }
+
+
+def _time_to_seconds(t):
+    if t is None:
+        return None
+    return t.hour * 3600 + t.minute * 60 + t.second
+
+
 @require_GET
-def google_route(request):
-    """Compute a scheduled stop-to-stop road route using the private Routes API key."""
+def live_bus_status(request):
+    """Return real-time schedule-based bus position using current IST clock."""
     service_id = request.GET.get("service_id", "").strip()
     source_name = request.GET.get("from", "").strip()
     destination_name = request.GET.get("to", "").strip()
@@ -303,25 +501,141 @@ def google_route(request):
         starts = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == _canonical_stop_name(source_name)]
         ends = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == _canonical_stop_name(destination_name)]
         pair = next(((start, end) for start in starts for end in ends if start < end), None)
-        if pair is None:
-            return JsonResponse({"detail": "The selected stops are not in forward order on this service."}, status=404)
-        start_index, end_index = pair
+        if pair is not None:
+            start_index, end_index = pair
+    segment = timings[start_index:end_index + 1]
+    now = timezone.localtime(timezone.now())
+    now_sec = now.hour * 3600 + now.minute * 60 + now.second
+
+    base_payload = {
+        "service_id": service.service_id,
+        "mode": "schedule_realtime",
+        "server_time": now.strftime("%H:%M:%S"),
+        "server_iso": now.isoformat(),
+    }
+    if len(segment) < 2:
+        return JsonResponse({**base_payload, "status": "no_schedule", "progress": 0.0})
+
+    stop_times = []
+    for item in segment:
+        t = item.departure_time or item.arrival_time
+        stop_times.append(_time_to_seconds(t))
+    valid_indices = [i for i, s in enumerate(stop_times) if s is not None]
+    if len(valid_indices) < 2:
+        first_stop = segment[0].stop
+        return JsonResponse({
+            **base_payload,
+            "status": "no_schedule",
+            "progress": 0.0,
+            "current_stop": first_stop.stop_name,
+            "lat": first_stop.latitude,
+            "lng": first_stop.longitude,
+        })
+
+    first_i, last_i = valid_indices[0], valid_indices[-1]
+    start_sec, end_sec = stop_times[first_i], stop_times[last_i]
+    # Handle overnight wrap-around
+    if end_sec < start_sec:
+        end_sec += 86400
+        if now_sec < start_sec:
+            now_sec += 86400
+
+    if now_sec < start_sec:
+        s0 = segment[first_i].stop
+        return JsonResponse({
+            **base_payload,
+            "status": "before_departure",
+            "progress": 0.0,
+            "current_stop": s0.stop_name,
+            "next_stop": segment[min(first_i + 1, len(segment) - 1)].stop.stop_name,
+            "starts_in_seconds": start_sec - now_sec,
+            "lat": float(s0.latitude) if s0.latitude is not None else None,
+            "lng": float(s0.longitude) if s0.longitude is not None else None,
+        })
+
+    if now_sec >= end_sec:
+        sl = segment[last_i].stop
+        return JsonResponse({
+            **base_payload,
+            "status": "completed",
+            "progress": 1.0,
+            "current_stop": sl.stop_name,
+            "next_stop": None,
+            "lat": float(sl.latitude) if sl.latitude is not None else None,
+            "lng": float(sl.longitude) if sl.longitude is not None else None,
+        })
+
+    # Find active leg
+    overall_progress = max(0.0, min(1.0, (now_sec - start_sec) / max(1, end_sec - start_sec)))
+    cur_idx, nxt_idx, leg_frac = first_i, last_i, 0.0
+    for k in range(len(valid_indices) - 1):
+        i_a, i_b = valid_indices[k], valid_indices[k + 1]
+        t_a, t_b = stop_times[i_a], stop_times[i_b]
+        if t_a < start_sec:
+            t_a += 86400
+        if t_b < start_sec:
+            t_b += 86400
+        if t_a <= now_sec <= t_b:
+            cur_idx, nxt_idx = i_a, i_b
+            leg_frac = (now_sec - t_a) / max(1, t_b - t_a)
+            break
+
+    sa, sb = segment[cur_idx].stop, segment[nxt_idx].stop
+    lat = lng = None
+    if None not in (sa.latitude, sa.longitude, sb.latitude, sb.longitude):
+        lat = float(sa.latitude) + (float(sb.latitude) - float(sa.latitude)) * leg_frac
+        lng = float(sa.longitude) + (float(sb.longitude) - float(sa.longitude)) * leg_frac
+    eta_sec = max(0, (stop_times[nxt_idx] + (86400 if stop_times[nxt_idx] < start_sec else 0)) - now_sec)
+    return JsonResponse({
+        **base_payload,
+        "status": "in_transit",
+        "progress": round(overall_progress, 4),
+        "current_stop": sa.stop_name,
+        "next_stop": sb.stop_name,
+        "eta_next_seconds": eta_sec,
+        "lat": round(lat, 6) if lat is not None else None,
+        "lng": round(lng, 6) if lng is not None else None,
+    })
+
+
+@require_GET
+def google_route(request):
+    """Compute a scheduled stop-to-stop road route (Google Routes API or free OSRM fallback)."""
+    service_id = request.GET.get("service_id", "").strip()
+    source_name = request.GET.get("from", "").strip()
+    destination_name = request.GET.get("to", "").strip()
+    service = BusService.objects.filter(pk=service_id).first()
+    if service is None:
+        return JsonResponse({"detail": "A valid bus service is required."}, status=400)
+
+    timings = _timings(service)
+    start_index, end_index = 0, len(timings) - 1
+    if source_name and destination_name:
+        src_key = _resolve_journey_stop_alias(_canonical_stop_name(source_name))
+        dst_key = _resolve_journey_stop_alias(_canonical_stop_name(destination_name))
+        starts = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == src_key]
+        ends = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == dst_key]
+        pair = next(((start, end) for start in starts for end in ends if start < end), None)
+        if pair is not None:
+            start_index, end_index = pair
+        # Otherwise fall back to the full service segment so scrambled workbook
+        # sequences or route-level labels ("Udupi"/"Kundapur") still return a valid road route.
     segment = timings[start_index:end_index + 1]
     if len(segment) < 2:
         return JsonResponse({"detail": "At least two scheduled stops are required to draw a route."}, status=422)
     missing = [item.stop.stop_name for item in segment if item.stop.latitude is None or item.stop.longitude is None]
     if missing:
         return JsonResponse({
-            "detail": "Google road routing is unavailable because scheduled stops are missing coordinates.",
+            "detail": "Road routing is unavailable because scheduled stops are missing coordinates.",
             "missing_coordinates": missing,
         }, status=422)
-    if len(segment) - 2 > 25:
-        return JsonResponse({"detail": "This service has too many intermediate stops for one Routes API request."}, status=422)
-    if not settings.GOOGLE_MAPS_SERVER_KEY:
+    if not settings.GOOGLE_MAPS_SERVER_KEY or len(segment) - 2 > 25:
+        osrm_result = _osrm_route(segment, service.route)
         return JsonResponse({
-            "detail": "Google Routes API is not configured. Set GOOGLE_MAPS_SERVER_KEY in .env.",
-            "code": "routes_key_missing",
-        }, status=503)
+            "service_id": service.service_id,
+            **osrm_result,
+            "scheduled_stops": [_timing_json(item) for item in segment],
+        })
 
     def waypoint(timing):
         return {"location": {"latLng": {
@@ -353,27 +667,26 @@ def google_route(request):
     try:
         with urlopen(api_request, timeout=12) as response:
             google_data = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        try:
-            error_data = json.loads(exc.read().decode("utf-8"))
-            google_message = error_data.get("error", {}).get("message", "")
-        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
-            google_message = ""
-        detail = f"Google Routes API rejected the request (HTTP {exc.code})."
-        if google_message:
-            detail += f" Google reported: {google_message}"
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
+        osrm_result = _osrm_route(segment)
         return JsonResponse({
-            "detail": detail,
-        }, status=502)
-    except (URLError, TimeoutError, json.JSONDecodeError):
-        return JsonResponse({"detail": "Google Routes API could not be reached. Try again later."}, status=502)
+            "service_id": service.service_id,
+            **osrm_result,
+            "scheduled_stops": [_timing_json(item) for item in segment],
+        })
 
     route = (google_data.get("routes") or [None])[0]
     encoded_polyline = (route or {}).get("polyline", {}).get("encodedPolyline")
     if not route or not encoded_polyline:
-        return JsonResponse({"detail": "Google Routes API returned no road route for these scheduled stops."}, status=502)
+        osrm_result = _osrm_route(segment)
+        return JsonResponse({
+            "service_id": service.service_id,
+            **osrm_result,
+            "scheduled_stops": [_timing_json(item) for item in segment],
+        })
     return JsonResponse({
         "service_id": service.service_id,
+        "provider": "google",
         "encoded_polyline": encoded_polyline,
         "distance_meters": route.get("distanceMeters"),
         "duration": route.get("duration"),
@@ -445,12 +758,7 @@ def nearby_stops(request):
         if settings.DEBUG:
             logger.warning("[SmartBus nearby debug] Stop: %s lat=%s lng=%s distance_km=%.3f",
                          stop.stop_name, stop_lat, stop_lng, distance_km)
-    preferred_order = {name: index for index, name in enumerate(PREFERRED_NEARBY_STOPS)}
-    distances.sort(key=lambda item: (
-        0 if item["name"].strip().casefold() in preferred_order else 1,
-        preferred_order.get(item["name"].strip().casefold(), len(preferred_order)),
-        item["distance_m"],
-    ))
+    distances.sort(key=lambda item: (item["distance_m"], item["name"].strip().casefold()))
     sorted_stops = distances[:limit]
 
     # Attach serving bus services and next departure time for each returned stop.
@@ -488,10 +796,30 @@ def nearby_stops(request):
                          "missing_coordinates": missing}, safe=False)
 
 
+def _service_summary_json(service):
+    route = service.route or ""
+    if " to " in route.lower():
+        parts = route.split(" to ", 1)
+        origin, destination = parts[0].strip(), parts[1].strip()
+    else:
+        origin, destination = route, ""
+    return {
+        "id": service.service_id,
+        "busId": service.service_id,
+        "busName": service.service_name,
+        "route": route,
+        "from": origin,
+        "to": destination,
+    }
+
+
 @require_GET
 def buses(request):
-    query = BusService.objects.prefetch_related("timings__stop").all()
+    summary_only = request.GET.get("summary", "").strip().lower() in ("1", "true", "yes")
     source, destination = request.GET.get("from", "").strip(), request.GET.get("to", "").strip()
+    if summary_only and not (source and destination):
+        return JsonResponse([_service_summary_json(s) for s in BusService.objects.all()], safe=False)
+    query = BusService.objects.prefetch_related("timings__stop").all()
     if source and destination:
         source_key = _canonical_stop_name(source)
         destination_key = _canonical_stop_name(destination)
@@ -503,6 +831,8 @@ def buses(request):
             if any(start < end for start in source_indexes for end in destination_indexes):
                 matching.append(service)
         query = matching
+    if summary_only:
+        return JsonResponse([_service_summary_json(s) for s in query], safe=False)
     return JsonResponse([_service_json(s) for s in query], safe=False)
 
 
@@ -555,20 +885,107 @@ def _route_id(route):
     return "route-" + "-".join(route.lower().replace("→", " to ").split())
 
 
+def _canonical_corridor_stops(route_label, fallback_service=None):
+    """Return complete, geographically ordered corridor stops for a popular route.
+
+    Merges all unique stops served by services on that corridor and sorts them
+    monotonically along NH-66 by latitude so scrambled workbook sequences and
+    partial service records never produce wrong or incomplete stop lists.
+    """
+    label_lower = (route_label or "").lower()
+    services = list(BusService.objects.filter(route=route_label))
+    if not services and fallback_service is not None:
+        services = [fallback_service]
+
+    stop_map = {}
+    for t in (
+        ServiceStopTiming.objects.filter(service__in=services)
+        .select_related("stop")
+        .order_by("stop_sequence")
+    ):
+        stop = t.stop
+        if stop.stop_id not in stop_map:
+            stop_map[stop.stop_id] = {
+                "stop": stop,
+                "arrival": t.arrival_time,
+                "departure": t.departure_time,
+                "seq": t.stop_sequence,
+            }
+        else:
+            # Prefer earliest known time if missing on first occurrence
+            if stop_map[stop.stop_id]["departure"] is None and t.departure_time is not None:
+                stop_map[stop.stop_id]["departure"] = t.departure_time
+            if stop_map[stop.stop_id]["arrival"] is None and t.arrival_time is not None:
+                stop_map[stop.stop_id]["arrival"] = t.arrival_time
+
+    entries = list(stop_map.values())
+    with_coords = [e for e in entries if e["stop"].latitude is not None and e["stop"].longitude is not None]
+    if "kundapur to udupi" in label_lower and len(with_coords) >= 2:
+        entries = sorted(with_coords, key=lambda e: float(e["stop"].latitude), reverse=True)
+    elif "udupi to kundapur" in label_lower and len(with_coords) >= 2:
+        entries = sorted(with_coords, key=lambda e: float(e["stop"].latitude))
+    else:
+        entries.sort(key=lambda e: e["seq"])
+
+    return entries
+
+
+def _corridor_stop_json_list(entries):
+    out = []
+    for idx, e in enumerate(entries, start=1):
+        s = e["stop"]
+        arr = _time(e["arrival"])
+        dep = _time(e["departure"])
+        out.append({
+            "stopId": s.stop_id,
+            "name": s.stop_name,
+            "stopName": s.stop_name,
+            "standName": "",
+            "order": idx,
+            "sequence": idx,
+            "arrival": arr,
+            "departure": dep,
+            "time": dep or arr,
+            "lat": float(s.latitude) if s.latitude is not None else None,
+            "lng": float(s.longitude) if s.longitude is not None else None,
+        })
+    return out
+
+
 @require_GET
 def popular_routes(request):
     routes = {}
     for service in BusService.objects.order_by("route", "service_id"):
         routes.setdefault(service.route, service)
-    return JsonResponse([{
-        "id": _route_id(route), "from": service.route.split(" to ", 1)[0].strip() if " to " in service.route.lower() else service.route,
-        "to": service.route.rsplit(" to ", 1)[-1].strip() if " to " in service.route.lower() else "",
-        "duration": "Not listed", "distanceKm": None, "busType": "Service",
-        "frequency": "See service timetables", "sampleDeparture": "See service departures",
-        "badge": "Workbook route", "summary": service.route,
-        "intermediateStops": [{"stop": p.stop.stop_name, "timeOffset": _time(p.departure_time or p.arrival_time), "landmark": ""}
-                              for p in _timings(service)],
-    } for route, service in routes.items()], safe=False)
+    result = []
+    for route, service in routes.items():
+        entries = _canonical_corridor_stops(route, fallback_service=service)
+        origin = route.split(" to ", 1)[0].strip() if " to " in route.lower() else route
+        destination = route.rsplit(" to ", 1)[-1].strip() if " to " in route.lower() else ""
+        if entries:
+            origin = entries[0]["stop"].stop_name
+            destination = entries[-1]["stop"].stop_name
+        result.append({
+            "id": _route_id(route),
+            "from": origin,
+            "to": destination,
+            "duration": "Not listed",
+            "distanceKm": None,
+            "busType": "Service",
+            "frequency": "See service timetables",
+            "sampleDeparture": "See service departures",
+            "badge": "Workbook route",
+            "summary": route,
+            "intermediateStops": [
+                {
+                    "stop": e["stop"].stop_name,
+                    "timeOffset": _time(e["departure"] or e["arrival"]),
+                    "landmark": "",
+                }
+                for e in entries
+            ],
+        })
+    return JsonResponse(result, safe=False)
 
 
 @require_GET
@@ -576,16 +993,32 @@ def popular_route_detail(request, route_id):
     service = next((s for s in BusService.objects.all() if _route_id(s.route) == route_id), None)
     if service is None:
         return JsonResponse({"detail": "Route not found."}, status=404)
+    entries = _canonical_corridor_stops(service.route, fallback_service=service)
+    stops_json = _corridor_stop_json_list(entries)
     data = _service_json(service)
-    data.update({"routeId": route_id, "id": route_id, "duration": "Not listed",
-                 "distanceKm": None, "frequency": "See service timetables",
-                 "sampleDeparture": "See service departures",
-                 "busId": service.service_id, "gpsAvailable": False,
-                 "segmentStartIndex": 0,
-                 "segmentEndIndex": max(0, len(data["stops"]) - 1),
-                 "intermediateStops": [{"stop": p.stop.stop_name,
-                                         "timeOffset": _time(p.departure_time or p.arrival_time),
-                                         "landmark": ""} for p in _timings(service)]})
+    data.update({
+        "routeId": route_id,
+        "id": route_id,
+        "from": stops_json[0]["name"] if stops_json else data.get("from", ""),
+        "to": stops_json[-1]["name"] if stops_json else data.get("to", ""),
+        "stops": stops_json,
+        "duration": "Not listed",
+        "distanceKm": None,
+        "frequency": "See service timetables",
+        "sampleDeparture": "See service departures",
+        "busId": service.service_id,
+        "gpsAvailable": False,
+        "segmentStartIndex": 0,
+        "segmentEndIndex": max(0, len(stops_json) - 1),
+        "intermediateStops": [
+            {
+                "stop": e["stop"].stop_name,
+                "timeOffset": _time(e["departure"] or e["arrival"]),
+                "landmark": "",
+            }
+            for e in entries
+        ],
+    })
     return JsonResponse(data)
 
 
@@ -593,16 +1026,53 @@ def popular_route_detail(request, route_id):
 def departures(request):
     result = []
     filter_name = request.GET.get("filter", "all").lower()
+    show_all = request.GET.get("all", "").lower() in {"1", "true", "yes"}
+    now = timezone.localtime()
+    now_minutes = now.hour * 60 + now.minute
+
     for service in BusService.objects.prefetch_related("timings__stop").all():
         data = _service_json(service)
         route = service.route.lower()
-        if filter_name == "southbound" and not any(x in route for x in ("mangaluru", "surathkal")):
+        if filter_name == "southbound" and not any(x in route for x in ("mangaluru", "surathkal", "kundapur to udupi")):
             continue
-        if filter_name == "northbound" and not any(x in route for x in ("udupi", "manipal", "kundapur")):
+        if filter_name == "northbound" and not any(x in route for x in ("udupi to kundapur", "manipal")):
             continue
+        dep_str = data.get("departure") or ""
+        minutes_until = None
+        arrival_status = "Scheduled"
+        if dep_str and ":" in dep_str:
+            parts = dep_str.split(":")
+            dep_min = int(parts[0]) * 60 + int(parts[1])
+            diff = dep_min - now_minutes
+            # Handle midnight wrap-around for late-night buses
+            if diff < -720:
+                diff += 1440
+            elif diff > 720:
+                diff -= 1440
+            minutes_until = diff
+            if not show_all and not (-5 <= diff <= 120):
+                continue
+            if diff <= 5:
+                arrival_status = "Arriving now"
+            elif diff < 60:
+                arrival_status = f"In {diff} min"
+            else:
+                h, m = divmod(diff, 60)
+                arrival_status = f"In {h}h {m}m" if m else f"In {h}h"
+        elif not show_all:
+            continue
+
         data["id"] = data["serviceId"]
+        data["minutesUntil"] = minutes_until
+        data["arrivalStatus"] = arrival_status
         data["stops"] = data.pop("stops")
         result.append(data)
+
+    result.sort(key=lambda item: (
+        item["minutesUntil"] if item["minutesUntil"] is not None else 99999,
+        item.get("departure") or "",
+        item["id"],
+    ))
     return JsonResponse(result, safe=False)
 
 
@@ -635,10 +1105,31 @@ def journeys(request):
         results, journey_date, preferred_time, refresh,
         timezone.localdate(), now.time().replace(tzinfo=None),
     )
+    now_date = timezone.localdate()
+    now_minutes = now.hour * 60 + now.minute
+    filtered_upcoming = []
     for item in upcoming:
         departure_time = time_type.fromisoformat(item["departure"])
+        if journey_date == now_date:
+            dep_minutes = departure_time.hour * 60 + departure_time.minute
+            diff = dep_minutes - now_minutes
+            # Never show buses that already passed; only show arriving now & next 1 hour.
+            if diff < 0 or diff > 60:
+                continue
+            item["minutesUntil"] = diff
+            if diff <= 5:
+                item["arrivalStatus"] = "Arriving now"
+            elif diff < 60:
+                item["arrivalStatus"] = f"In {diff} min"
+            else:
+                item["arrivalStatus"] = "In 1h"
+        else:
+            item["minutesUntil"] = None
+            item["arrivalStatus"] = f"Scheduled {departure_time.strftime('%H:%M')}"
         item["departureTimestamp"] = _scheduled_timestamp(journey_date, departure_time).isoformat()
         item["sourceStop"] = item["originStop"]
+        filtered_upcoming.append(item)
+    upcoming = filtered_upcoming
     response.update({
         "direct": upcoming,
         "recommended": upcoming[:3],

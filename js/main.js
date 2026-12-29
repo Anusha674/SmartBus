@@ -580,18 +580,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderBusCard(bus, { recommended = false, timetableRoute = false } = {}) {
     const intermediateStops = (bus.segmentStops || []).slice(1, -1);
-    const fareAmount = bus.fare?.available && Number.isFinite(Number(bus.fare.amount))
-      ? new Intl.NumberFormat("en-IN", { style: "currency", currency: bus.fare.currency || "INR" }).format(Number(bus.fare.amount))
-      : "Fare information not available";
-    const fareLabel = bus.fare?.available
-      ? `${bus.fare.label}${bus.fare.sourceNote ? ` · ${bus.fare.sourceNote}` : ""}`
-      : "No verified fare record";
+    const isArrivingNow = bus.arrivalStatus === "Arriving now";
+    const etaBadge = bus.arrivalStatus
+      ? `<span class="badge ${isArrivingNow ? "bg-success" : "bg-primary-subtle text-primary-emphasis"} rounded-pill">${isArrivingNow ? '<i class="bi bi-broadcast me-1"></i>' : '<i class="bi bi-clock me-1"></i>'}${escapeHtml(bus.arrivalStatus)}</span>`
+      : `<span class="bus-type-pill ${String(bus.busType || "Service").toLowerCase()}">${escapeHtml(bus.busType || "Service")}</span>`;
     return `
       <div class="col-md-6 col-lg-4">
         <article class="result-bus-card d-flex flex-column justify-content-between ${recommended ? "recommended-bus-card" : ""}">
           <div>
             <div class="d-flex justify-content-between align-items-center mb-2">
-              <span class="bus-type-pill ${String(bus.busType || "Service").toLowerCase()}">${escapeHtml(bus.busType || "Service")}</span>
+              ${etaBadge}
               <div class="d-flex align-items-center gap-2">
                 ${recommended ? `<span class="recommendation-badge"><i class="bi bi-stars me-1"></i>Recommended</span>` : ""}
                 <small class="text-muted fw-semibold">${escapeHtml(bus.busNumber || bus.scheduleId)}</small>
@@ -614,11 +612,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <strong>${escapeHtml(bus.arrival)}</strong>
                 <small>${timetableRoute ? "To: " : ""}${escapeHtml(bus.destinationStop)}</small>
               </div>
-            </div>
-            <div class="fare-result-line">
-              <span><i class="bi bi-cash-coin me-1 text-primary"></i>Fare · ${escapeHtml(bus.originStop)} → ${escapeHtml(bus.destinationStop)}</span>
-              <strong>${escapeHtml(fareAmount)}</strong>
-              <small>${escapeHtml(fareLabel)}</small>
             </div>
             ${timetableRoute && intermediateStops.length
               ? `<p class="small text-muted mb-0">Intermediate stops: ${intermediateStops.map((stop) => escapeHtml(stop.name)).join(" · ")}</p>`
@@ -759,9 +752,103 @@ document.addEventListener("DOMContentLoaded", async () => {
     resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  const TRIAL_STORAGE_KEY = "smartbus_trial_used";
+  let currentAuth = { authenticated: false, username: "", firstName: "", isStaff: false, totalUsers: 0 };
+
+  function updateTrialAndAuthUI() {
+    const adminBtn = document.getElementById("adminLoginLink");
+    const userBtn = document.getElementById("userLoginLink");
+    const footerAdminBtn = document.getElementById("footerAdminLoginLink");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const greetingEl = document.getElementById("navUserGreeting");
+    const trialBanner = document.getElementById("trialBanner");
+    const trialBannerText = document.getElementById("trialBannerText");
+    const totalUsersEl = document.getElementById("totalUsersCount");
+    const whyJoinBtn = document.getElementById("whyJoinBtn");
+
+    if (totalUsersEl && Number.isFinite(currentAuth.totalUsers)) {
+      totalUsersEl.textContent = currentAuth.totalUsers.toLocaleString("en-IN");
+    }
+
+    if (currentAuth.authenticated) {
+      adminBtn?.classList.add("d-none");
+      userBtn?.classList.add("d-none");
+      footerAdminBtn?.closest("li")?.classList.add("d-none");
+      logoutBtn?.classList.remove("d-none");
+      if (greetingEl) {
+        const displayName = currentAuth.firstName || currentAuth.username || "User";
+        greetingEl.textContent = `Hi, ${displayName}`;
+        greetingEl.classList.remove("d-none");
+      }
+      trialBanner?.classList.add("d-none");
+      whyJoinBtn?.classList.add("d-none");
+    } else {
+      adminBtn?.classList.remove("d-none");
+      userBtn?.classList.remove("d-none");
+      footerAdminBtn?.closest("li")?.classList.remove("d-none");
+      logoutBtn?.classList.add("d-none");
+      greetingEl?.classList.add("d-none");
+      trialBanner?.classList.remove("d-none");
+      whyJoinBtn?.classList.remove("d-none");
+      let trialUsed = false;
+      try { trialUsed = localStorage.getItem(TRIAL_STORAGE_KEY) === "true"; } catch (err) { /* ignore */ }
+      if (trialUsed && trialBannerText) {
+        trialBannerText.innerHTML = '<strong><i class="bi bi-lock-fill me-1"></i>Free trial used:</strong> Log in or create a free account to search again and get full passenger access.';
+      }
+    }
+  }
+
+  async function loadAuthStatus() {
+    try {
+      const cfg = window.SMARTBUS_CONFIG || {};
+      const base = String(cfg.API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
+      const res = await fetch(`${base}/auth/status/`, { credentials: "include", headers: { Accept: "application/json" } });
+      if (res.ok) {
+        currentAuth = await res.json();
+      }
+    } catch (err) {
+      // Keep default guest state if API is temporarily unreachable
+    }
+    updateTrialAndAuthUI();
+  }
+
+  document.getElementById("logoutBtn")?.addEventListener("click", async () => {
+    const cfg = window.SMARTBUS_CONFIG || {};
+    const apiBase = String(cfg.API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
+    const backendOrigin = apiBase.replace(/\/api$/, "");
+    try {
+      const csrfRes = await fetch(`${apiBase}/csrf/`, { credentials: "include" });
+      const csrfData = await csrfRes.json().catch(() => ({}));
+      const body = new URLSearchParams({ csrfmiddlewaretoken: csrfData.csrfToken || "", next: "frontend" });
+      await fetch(`${backendOrigin}/auth/logout/`, { method: "POST", credentials: "include", body });
+    } catch (err) {
+      // Fallback: reload
+    }
+    window.location.reload();
+  });
+
+  loadAuthStatus();
+
   searchForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearSearchMessage();
+
+    // Enforce 1-time free trial search for guests
+    if (!currentAuth.authenticated) {
+      let trialUsed = false;
+      try { trialUsed = localStorage.getItem(TRIAL_STORAGE_KEY) === "true"; } catch (err) { /* ignore */ }
+      if (trialUsed) {
+        const modalEl = document.getElementById("loginGateModal");
+        if (modalEl && window.bootstrap?.Modal) {
+          window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else {
+          showToast("Login Required", "Free trial used. Please log in or create an account to search again.", "warning");
+        }
+        return;
+      }
+      try { localStorage.setItem(TRIAL_STORAGE_KEY, "true"); } catch (err) { /* ignore */ }
+      updateTrialAndAuthUI();
+    }
 
     const from = fromInput.value.trim();
     const to = toInput.value.trim();
@@ -1000,19 +1087,23 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function renderUpcomingBuses(filter = "all") {
     const schedules = await SmartBusAPI.getUpcomingSchedules(filter);
     if (!schedules.length) {
-      upcomingGrid.innerHTML = `<div class="col-12"><div class="p-4 text-center bg-light-page rounded-4 border small text-muted">No sample schedules match this filter.</div></div>`;
+      upcomingGrid.innerHTML = `<div class="col-12"><div class="p-4 text-center bg-light-page rounded-4 border small text-muted">No buses arriving now or in the next 2 hours for this filter.</div></div>`;
       return;
     }
 
     upcomingGrid.innerHTML = schedules
-      .map(
-        (bus) => `
+      .map((bus) => {
+        const isArrivingNow = bus.arrivalStatus === "Arriving now";
+        const statusBadge = bus.arrivalStatus
+          ? `<span class="badge ${isArrivingNow ? "bg-success" : "bg-primary-subtle text-primary-emphasis"} rounded-pill">${isArrivingNow ? '<i class="bi bi-broadcast me-1"></i>' : '<i class="bi bi-clock me-1"></i>'}${escapeHtml(bus.arrivalStatus)}</span>`
+          : `<span class="bus-type-pill ${bus.busType.toLowerCase()}">${escapeHtml(bus.busType)}</span>`;
+        return `
         <div class="col-md-6 col-lg-3">
           <article class="journey-card">
             <div>
               <div class="journey-top">
-                <span class="bus-type-pill ${bus.busType.toLowerCase()}">${escapeHtml(bus.busType)}</span>
-                <span>${escapeHtml(bus.busNumber)}</span>
+                ${statusBadge}
+                <span>${escapeHtml(bus.busNumber || bus.id)}</span>
               </div>
               <h3 class="h6 fw-bold text-navy mt-2 mb-0">${escapeHtml(bus.busName)}</h3>
               <div class="journey-route my-3">
@@ -1043,22 +1134,23 @@ document.addEventListener("DOMContentLoaded", async () => {
               </div>
             </div>
           </article>
-        </div>`
-      )
+        </div>`;
+      })
       .join("");
   }
 
   async function showUpcomingBuses({ scroll = false } = {}) {
+    if (!upcomingContent || !upcomingToggle) return;
     upcomingContent.classList.remove("d-none");
     upcomingToggle.setAttribute("aria-expanded", "true");
     if (!upcomingLoaded) {
       await renderUpcomingBuses("all");
       upcomingLoaded = true;
     }
-    if (scroll) document.getElementById("upcoming-buses").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (scroll) document.getElementById("upcoming-buses")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  upcomingToggle.addEventListener("click", async () => {
+  upcomingToggle?.addEventListener("click", async () => {
     if (upcomingContent.classList.contains("d-none")) {
       await showUpcomingBuses();
     } else {
@@ -1080,7 +1172,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
-  upcomingGrid.addEventListener("click", async (e) => {
+  upcomingGrid?.addEventListener("click", async (e) => {
     const btn = e.target.closest(".view-schedule-btn");
     if (!btn) return;
     const bus = await SmartBusAPI.getScheduleById(btn.dataset.scheduleId, btn.dataset.from, btn.dataset.to);
@@ -1352,10 +1444,59 @@ document.addEventListener("DOMContentLoaded", async () => {
       nearbyMap.fitBounds(bounds, 40);
       setTimeout(() => google.maps.event.trigger(nearbyMap, "resize"), 0);
     } catch (error) {
-      const mapElement = document.getElementById("interactiveMap");
-      mapElement.textContent = error.message;
-      mapElement.classList.add("map-config-message");
-      nearbyStatus.textContent += ` Google map unavailable: ${error.message}`;
+      if (window.L) {
+        const mapElement = document.getElementById("interactiveMap");
+        mapElement.classList.remove("map-config-message");
+        if (!nearbyMap || !nearbyMap._leaflet_id) {
+          mapElement.innerHTML = "";
+          nearbyMap = L.map(mapElement).setView([userLat, userLng], 14);
+          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors"
+          }).addTo(nearbyMap);
+        } else {
+          nearbyMap.eachLayer((layer) => {
+            if (layer instanceof L.Marker || layer instanceof L.Circle) nearbyMap.removeLayer(layer);
+          });
+        }
+        const bounds = [];
+        bounds.push([userLat, userLng]);
+        if (lastNearbyAccuracy && Number.isFinite(lastNearbyAccuracy)) {
+          L.circle([userLat, userLng], {
+            radius: lastNearbyAccuracy, color: "#60a5fa", fillColor: "#3b82f6", fillOpacity: 0.14, weight: 1
+          }).addTo(nearbyMap);
+        }
+        const userIcon = L.divIcon({
+          className: "smartbus-leaflet-user-pin",
+          html: `<div style="width:18px;height:18px;border-radius:50%;background:#0d6efd;border:3px solid #fff;box-shadow:0 0 0 4px rgba(13,110,253,0.28);"></div>`,
+          iconSize: [18, 18], iconAnchor: [9, 9]
+        });
+        const userMarker = L.marker([userLat, userLng], { icon: userIcon, draggable: true }).addTo(nearbyMap);
+        userMarker.bindPopup("<strong>Your location</strong><br><small>Drag pin to adjust</small>");
+        userMarker.on("dragend", () => {
+          const p = userMarker.getLatLng();
+          lastNearbyAccuracy = null;
+          searchNearby(p.lat, p.lng);
+        });
+        data.stops.slice(0, 5).forEach((stop, idx) => {
+          bounds.push([stop.latitude, stop.longitude]);
+          const stopIcon = L.divIcon({
+            className: "smartbus-leaflet-stop-icon",
+            html: `<div style="width:26px;height:26px;border-radius:50%;background:#198754;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;">${idx + 1}</div>`,
+            iconSize: [26, 26], iconAnchor: [13, 13]
+          });
+          const m = L.marker([stop.latitude, stop.longitude], { icon: stopIcon }).addTo(nearbyMap);
+          m.bindPopup(`<strong>${escapeHtml(stop.name)}</strong><br>${stop.distance_km.toFixed(2)} km away`);
+          m.on("click", () => selectNearbyStop(stop));
+        });
+        nearbyMap.fitBounds(bounds, { padding: [36, 36] });
+        setTimeout(() => nearbyMap.invalidateSize(), 60);
+      } else {
+        const mapElement = document.getElementById("interactiveMap");
+        mapElement.textContent = error.message;
+        mapElement.classList.add("map-config-message");
+        nearbyStatus.textContent += ` Google map unavailable: ${error.message}`;
+      }
     }
   }
 
@@ -1402,7 +1543,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       nearbyInfoWindow.open({ map: nearbyMap, anchor: selectedStopDetailMarker });
       setTimeout(() => google.maps.event.trigger(nearbyMap, "resize"), 0);
     } catch (error) {
-      showToast("Map Unavailable", `The selected stop could not be shown on the map: ${error.message}`, "warning");
+      if (window.L) {
+        const mapElement = document.getElementById("interactiveMap");
+        mapElement.classList.remove("map-config-message");
+        if (!nearbyMap || !nearbyMap._leaflet_id) {
+          mapElement.innerHTML = "";
+          nearbyMap = L.map(mapElement).setView([stop.latitude, stop.longitude], 15);
+          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors"
+          }).addTo(nearbyMap);
+        }
+        const stopIcon = L.divIcon({
+          className: "smartbus-leaflet-stop-icon",
+          html: `<div style="width:28px;height:28px;border-radius:50%;background:#0d6efd;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);font-size:13px;display:flex;align-items:center;justify-content:center;"><i class="bi bi-bus-front-fill"></i></div>`,
+          iconSize: [28, 28], iconAnchor: [14, 14]
+        });
+        L.marker([stop.latitude, stop.longitude], { icon: stopIcon })
+          .addTo(nearbyMap)
+          .bindPopup(`<strong>${escapeHtml(stop.name)}</strong><br><small>${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)}</small>`)
+          .openPopup();
+        nearbyMap.setView([stop.latitude, stop.longitude], 15);
+        setTimeout(() => nearbyMap.invalidateSize(), 60);
+      } else {
+        showToast("Map Unavailable", `The selected stop could not be shown on the map: ${error.message}`, "warning");
+      }
     }
   }
 

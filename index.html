@@ -10,7 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
   <!-- Sticky Top Navigation -->
@@ -27,17 +28,20 @@
         <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
           <li class="nav-item"><a class="nav-link active" href="#home">Home</a></li>
           <li class="nav-item"><a class="nav-link" href="#popular-routes">Popular Routes</a></li>
-          <li class="nav-item"><a class="nav-link" href="#upcoming-buses" data-show-upcoming>Upcoming Buses</a></li>
           <li class="nav-item"><a class="nav-link" href="#features">Why SmartBus</a></li>
           <li class="nav-item"><a class="nav-link" href="#nearby">Nearby Stops</a></li>
           <li class="nav-item"><a class="nav-link" href="route-map.html">Scheduled Route Map</a></li>
-          <li class="nav-item ms-lg-2 mt-2 mt-lg-0">
+          <li class="nav-item ms-lg-2 mt-2 mt-lg-0 d-flex align-items-center gap-2 flex-wrap">
+            <span id="navUserGreeting" class="small fw-semibold text-navy d-none"></span>
             <a class="btn btn-outline-primary btn-sm px-3 rounded-pill" id="adminLoginLink" href="#">
               <i class="bi bi-shield-lock me-1"></i>Admin Login
             </a>
             <a class="btn btn-primary btn-sm px-3 rounded-pill" id="userLoginLink" href="#">
               <i class="bi bi-person me-1"></i>User Login
             </a>
+            <button type="button" class="btn btn-outline-danger btn-sm px-3 rounded-pill d-none" id="logoutBtn">
+              <i class="bi bi-box-arrow-right me-1"></i>Logout
+            </button>
           </li>
         </ul>
       </div>
@@ -69,19 +73,19 @@
             <div class="hero-stats row g-3 mt-3">
               <div class="col-4">
                 <div class="stat-pill">
-                  <strong class="counter-value" data-target="9">0</strong>
+                  <strong class="counter-value" data-target="43">43</strong>
                   <small>Key Bus Stops</small>
                 </div>
               </div>
               <div class="col-4">
                 <div class="stat-pill">
-                  <strong class="counter-value" data-target="6">0</strong>
+                  <strong class="counter-value" data-target="2">2</strong>
                   <small>Sample Corridors</small>
                 </div>
               </div>
               <div class="col-4">
                 <div class="stat-pill">
-                  <strong><span class="counter-value" data-target="58">0</span> km</strong>
+                  <strong><span class="counter-value" data-target="40">40</span> km</strong>
                   <small>NH-66 Span</small>
                 </div>
               </div>
@@ -135,6 +139,19 @@
             <span class="pilot-label">
               <i class="bi bi-info-circle-fill me-1"></i>Udupi – Mangaluru Pilot (Sample Data)
             </span>
+          </div>
+
+          <div id="trialBanner" class="alert alert-primary border-0 rounded-4 mb-3 py-2 px-3 small" role="status">
+            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
+              <div id="trialBannerText">
+                <strong><i class="bi bi-gift-fill me-1"></i>First-time trial (1 free search):</strong>
+                1) Pick your stops below, 2) Search once to try SmartBus, 3) Log in or create a free account for unlimited searches &amp; full passenger access.
+              </div>
+              <div class="d-flex gap-2 flex-shrink-0">
+                <a href="http://127.0.0.1:8000/auth/user/login/" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-3" id="trialLoginLink">Login</a>
+                <a href="http://127.0.0.1:8000/auth/user/register/" class="btn btn-sm btn-primary rounded-pill py-0 px-3" id="trialRegisterLink">Create Account</a>
+              </div>
+            </div>
           </div>
 
           <form id="journeyForm" class="row g-3 align-items-end" novalidate>
@@ -276,14 +293,6 @@
             </a>
           </div>
           <div class="col-6 col-lg-3">
-            <a class="quick-card" href="#upcoming-buses" data-show-upcoming>
-              <span class="quick-icon purple"><i class="bi bi-clock-history"></i></span>
-              <strong>Upcoming Buses</strong>
-              <small>Browse sample schedules</small>
-              <i class="bi bi-arrow-up-right card-arrow"></i>
-            </a>
-          </div>
-          <div class="col-6 col-lg-3">
             <a class="quick-card" href="#nearby">
               <span class="quick-icon green"><i class="bi bi-geo-alt"></i></span>
               <strong>Nearby Bus Stops</strong>
@@ -314,34 +323,6 @@
           <span class="sample-note"><i class="bi bi-database me-1"></i>Illustrative route guide</span>
         </div>
         <div class="row g-3 g-md-4" id="popularRoutesGrid"></div>
-      </div>
-    </section>
-
-    <!-- C. Upcoming Buses Section -->
-    <section class="schedules-section section-space" id="upcoming-buses">
-      <div class="container">
-        <div class="section-heading mb-3">
-          <div>
-            <span class="section-kicker">SAMPLE TIMETABLE</span>
-            <h2>Upcoming Buses</h2>
-          </div>
-          <button type="button" class="btn btn-outline-primary rounded-pill" id="toggleUpcomingBuses" aria-expanded="false" aria-controls="upcomingBusesContent">Upcoming Buses</button>
-        </div>
-        <div id="upcomingBusesContent" class="d-none">
-          <div class="schedule-filters" role="group" aria-label="Filter upcoming buses">
-            <button type="button" class="filter-chip active" data-filter="all">All</button>
-            <button type="button" class="filter-chip" data-filter="Express">Express</button>
-            <button type="button" class="filter-chip" data-filter="Service">Service</button>
-            <button type="button" class="filter-chip" data-filter="Shuttle">Shuttle</button>
-            <button type="button" class="filter-chip" data-filter="southbound">Towards Mangaluru</button>
-            <button type="button" class="filter-chip" data-filter="northbound">Towards Udupi</button>
-          </div>
-          <div class="row g-3 g-md-4" id="upcomingBusesGrid"></div>
-          <div class="demo-disclaimer mt-4">
-            <i class="bi bi-info-circle-fill me-2"></i>
-            These are illustrative sample schedules for the SmartBus frontend prototype. They are not verified real-world timings or live GPS tracking.
-          </div>
-        </div>
       </div>
     </section>
 
@@ -384,6 +365,19 @@
               <p>Explore nearby boarding stands, landmarks, and passing routes across Udupi and Dakshina Kannada.</p>
             </article>
           </div>
+        </div>
+
+        <div class="mt-4 p-3 p-md-4 rounded-4 bg-white border shadow-sm d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+          <div class="d-flex align-items-center gap-3">
+            <span class="feature-icon mb-0"><i class="bi bi-people-fill"></i></span>
+            <div>
+              <div class="h3 fw-bold text-navy mb-0"><span id="totalUsersCount">0</span> <span class="fs-5 fw-semibold text-primary">Registered Users</span></div>
+              <p class="small text-muted mb-0">Passenger accounts created on SmartBus so far — live count from the database.</p>
+            </div>
+          </div>
+          <a href="http://127.0.0.1:8000/auth/user/register/" class="btn btn-primary rounded-pill px-4 flex-shrink-0" id="whyJoinBtn">
+            <i class="bi bi-person-plus-fill me-1"></i>Join SmartBus
+          </a>
         </div>
       </div>
     </section>
@@ -464,7 +458,6 @@
           <ul class="footer-links list-unstyled">
             <li><a href="#home"><i class="bi bi-chevron-right"></i>Home &amp; Search</a></li>
             <li><a href="#popular-routes"><i class="bi bi-chevron-right"></i>Popular Routes</a></li>
-            <li><a href="#upcoming-buses" data-show-upcoming><i class="bi bi-chevron-right"></i>Upcoming Buses</a></li>
             <li><a href="#features"><i class="bi bi-chevron-right"></i>Why SmartBus?</a></li>
             <li><a href="#nearby"><i class="bi bi-chevron-right"></i>Nearby Bus Stops</a></li>
             <li><a id="footerAdminLoginLink" href="#"><i class="bi bi-chevron-right"></i>Admin Login</a></li>
@@ -523,14 +516,42 @@
     </div>
   </div>
 
+  <!-- Login Gate Modal (shown after 1-time free trial search) -->
+  <div class="modal fade" id="loginGateModal" tabindex="-1" aria-labelledby="loginGateModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow rounded-4">
+        <div class="modal-header border-0 pb-0">
+          <h5 class="modal-title fw-bold text-navy" id="loginGateModalLabel">
+            <i class="bi bi-lock-fill text-primary me-2"></i>Free Trial Used — Sign In to Continue
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body pt-2">
+          <p class="text-muted mb-3">
+            You've used your <strong>1 free trial search</strong>. Create a free passenger account or log in to unlock unlimited bus searches, saved favorite routes, and full SmartBus access.
+          </p>
+          <div class="d-grid gap-2">
+            <a href="http://127.0.0.1:8000/auth/user/login/" class="btn btn-primary rounded-pill fw-semibold" id="gateLoginLink">
+              <i class="bi bi-box-arrow-in-right me-1"></i>User Login
+            </a>
+            <a href="http://127.0.0.1:8000/auth/user/register/" class="btn btn-outline-primary rounded-pill fw-semibold" id="gateRegisterLink">
+              <i class="bi bi-person-plus me-1"></i>Create Free Account
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="js/config.js"></script>
   <script src="js/busData.js"></script>
   <script src="js/apiService.js"></script>
   <script src="js/googleMapsLoader.js"></script>
-  <script src="js/main.js?v=nearby-stops-4"></script>
+  <script src="js/main.js?v=next-1hr-2"></script>
 </body>
 </html>
