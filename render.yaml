@@ -3,9 +3,11 @@ services:
     name: smartbus-api
     runtime: python
     branch: main
-    buildCommand: chmod +x build.sh && ./build.sh
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input && python manage.py migrate
     startCommand: gunicorn smartbus_config.wsgi:application
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_DEBUG
