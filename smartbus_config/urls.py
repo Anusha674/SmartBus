@@ -15,11 +15,31 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.http import JsonResponse
 from django.urls import path
 from buses import views as bus_views, favorite_views
 from buses import auth_views, admin_api
 
+
+def api_root(request):
+    return JsonResponse({
+        "app": "SmartBus API",
+        "status": "running",
+        "endpoints": {
+            "auth_status": "/api/auth/status/",
+            "stops": "/api/stops/",
+            "popular_routes": "/api/routes/popular/",
+            "journeys": "/api/journeys/",
+            "user_login": "/auth/user/login/",
+            "user_register": "/auth/user/register/",
+            "admin_login": "/auth/admin/login/",
+            "django_admin": "/admin/",
+        },
+    })
+
+
 urlpatterns = [
+    path('', api_root, name='smartbus-root'),
     path('admin/', admin.site.urls),
     path('auth/admin/login/', auth_views.admin_login, name='smartbus-admin-login'),
     path('auth/admin/dashboard/', auth_views.admin_dashboard, name='smartbus-admin-dashboard'),
