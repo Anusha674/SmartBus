@@ -7,7 +7,6 @@ js/config.local.js
 # Python / Django artifacts (for upcoming backend)
 __pycache__/
 *.py[cod]
-*.sqlite3
 venv/
 .venv/
 

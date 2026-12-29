@@ -1,5 +1,31 @@
 # SmartBus – Intelligent Bus Journey Planner
 
+A responsive platform for planning private bus journeys across the **Udupi – Kundapura** coastal corridor in Karnataka, built with **Django, Leaflet/OpenStreetMap + OSRM real road routing, Bootstrap 5, and modular Vanilla JavaScript**.
+
+## Quick Start (For Teammates)
+The repository includes the pre-populated SQLite database (`db.sqlite3` with 879 services, 43 stops with coordinates, and 9,870 timings) and defaults to SQLite when no `.env` is present, so you can run the exact same app in 3 steps:
+
+```bash
+# 1. Create virtual environment & install dependencies
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 2. Start the Django backend (Terminal 1)
+.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+
+# 3. Start the static frontend (Terminal 2)
+.venv\Scripts\python.exe -m http.server 5500 --bind 127.0.0.1
+```
+
+Then open **http://127.0.0.1:5500/index.html** in your browser.
+- **Route Map**: `http://127.0.0.1:5500/route-map.html?busId=BUS334`
+- **Admin Login**: `http://127.0.0.1:8000/auth/admin/login/` (`admin` / `Admin@12345` — local dev account; change before deploying)
+- **User Login / Register**: `http://127.0.0.1:8000/auth/user/login/` · `http://127.0.0.1:8000/auth/user/register/`
+
+*(No Google Maps API key is required — maps automatically use OpenStreetMap + Esri Satellite tiles via Leaflet and OSRM road routing. To use PostgreSQL or Google Maps, copy `.env.example` to `.env` and set `DB_ENGINE=postgresql` and/or your Google Maps keys.)*
+
+---
+
 A responsive frontend platform for planning private bus journeys across the **Udupi – Mangaluru** coastal corridor in Karnataka, built with **HTML5, CSS3, Bootstrap 5, modular Vanilla JavaScript, and Google Maps JavaScript API integration**.
 
 ## Project Structure

@@ -89,7 +89,7 @@ WSGI_APPLICATION = 'smartbus_config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-if os.environ.get('DB_ENGINE', 'postgresql').lower() == 'sqlite':
+if os.environ.get('DB_ENGINE', 'sqlite').lower() == 'sqlite':
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
