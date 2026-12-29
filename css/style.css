@@ -1171,11 +1171,14 @@ h1, h2, h3, .navbar-brand, .footer-brand {
 }
 
 .nearby-map {
+  width: 100%;
   height: 430px;
   min-height: 390px;
   position: relative;
   overflow: hidden;
   border-radius: 16px;
+  background: #e8f3fd;
+  z-index: 1;
 }
 
 .nearby-results { display: grid; gap: 8px; }

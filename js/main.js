@@ -1207,7 +1207,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const nearbyResults = document.getElementById("nearbyResults");
   const nearbyLoading = document.getElementById("nearbyLoading");
 
-  function selectNearbyStop(stop) {
+  function selectNearbyStop(stop, { pan = true } = {}) {
     selectedStopName = stop.name;
     selectedStopId = stop.id;
     document.getElementById("selectedStopCard").hidden = false;
@@ -1216,9 +1216,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("stopLandmark").textContent = "Location shown on the map.";
     document.getElementById("stopRoutesCount").textContent = "Verified stop";
     document.getElementById("stopDeparturesPreview").textContent = "Straight-line distance; walking distance may differ.";
-    if (nearbyMap) {
-      nearbyMap.panTo({ lat: stop.latitude, lng: stop.longitude });
-      nearbyMap.setZoom(15);
+    if (pan && nearbyMap) {
+      if (nearbyMap._leaflet_id) {
+        nearbyMap.setView([stop.latitude, stop.longitude], Math.max(nearbyMap.getZoom() || 13, 15), { animate: true });
+      } else {
+        nearbyMap.panTo({ lat: stop.latitude, lng: stop.longitude });
+        nearbyMap.setZoom(15);
+      }
     }
   }
 
@@ -1454,48 +1458,67 @@ document.addEventListener("DOMContentLoaded", async () => {
         mapElement.classList.remove("map-config-message");
         if (!nearbyMap || !nearbyMap._leaflet_id) {
           mapElement.innerHTML = "";
-          nearbyMap = L.map(mapElement).setView([userLat, userLng], 14);
-          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          nearbyMap = L.map(mapElement, { zoomControl: true }).setView([userLat, userLng], 14);
+          const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: "&copy; OpenStreetMap contributors"
-          }).addTo(nearbyMap);
+          });
+          const satLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+            maxZoom: 19,
+            attribution: "Tiles &copy; Esri"
+          });
+          streetLayer.addTo(nearbyMap);
+          L.control.layers({ "Street Map": streetLayer, "Satellite": satLayer }).addTo(nearbyMap);
         } else {
           nearbyMap.eachLayer((layer) => {
-            if (layer instanceof L.Marker || layer instanceof L.Circle) nearbyMap.removeLayer(layer);
+            if (layer instanceof L.Marker || layer instanceof L.Circle || layer instanceof L.Polyline) {
+              nearbyMap.removeLayer(layer);
+            }
           });
         }
-        const bounds = [];
-        bounds.push([userLat, userLng]);
-        if (lastNearbyAccuracy && Number.isFinite(lastNearbyAccuracy)) {
+        const bounds = [[userLat, userLng]];
+        if (lastNearbyAccuracy && Number.isFinite(lastNearbyAccuracy) && lastNearbyAccuracy <= 5000) {
           L.circle([userLat, userLng], {
             radius: lastNearbyAccuracy, color: "#60a5fa", fillColor: "#3b82f6", fillOpacity: 0.14, weight: 1
           }).addTo(nearbyMap);
         }
         const userIcon = L.divIcon({
           className: "smartbus-leaflet-user-pin",
-          html: `<div style="width:18px;height:18px;border-radius:50%;background:#0d6efd;border:3px solid #fff;box-shadow:0 0 0 4px rgba(13,110,253,0.28);"></div>`,
+          html: `<div style="width:18px;height:18px;border-radius:50%;background:#0d6efd;border:3px solid #fff;box-shadow:0 0 0 4px rgba(13,110,253,0.35);"></div>`,
           iconSize: [18, 18], iconAnchor: [9, 9]
         });
-        const userMarker = L.marker([userLat, userLng], { icon: userIcon, draggable: true }).addTo(nearbyMap);
+        const userMarker = L.marker([userLat, userLng], { icon: userIcon, draggable: true, zIndexOffset: 1000 }).addTo(nearbyMap);
         userMarker.bindPopup("<strong>Your location</strong><br><small>Drag pin to adjust</small>");
         userMarker.on("dragend", () => {
           const p = userMarker.getLatLng();
           lastNearbyAccuracy = null;
           searchNearby(p.lat, p.lng);
         });
-        data.stops.slice(0, 5).forEach((stop, idx) => {
+        const shownStops = data.stops.slice(0, 5);
+        shownStops.forEach((stop, idx) => {
           bounds.push([stop.latitude, stop.longitude]);
           const stopIcon = L.divIcon({
             className: "smartbus-leaflet-stop-icon",
-            html: `<div style="width:26px;height:26px;border-radius:50%;background:#198754;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;">${idx + 1}</div>`,
+            html: `<div style="width:26px;height:26px;border-radius:50%;background:${idx === 0 ? "#198754" : "#0d6efd"};color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;">${idx + 1}</div>`,
             iconSize: [26, 26], iconAnchor: [13, 13]
           });
           const m = L.marker([stop.latitude, stop.longitude], { icon: stopIcon }).addTo(nearbyMap);
           m.bindPopup(`<strong>${escapeHtml(stop.name)}</strong><br>${stop.distance_km.toFixed(2)} km away`);
-          m.on("click", () => selectNearbyStop(stop));
+          m.on("click", () => selectNearbyStop(stop, { pan: true }));
         });
-        nearbyMap.fitBounds(bounds, { padding: [36, 36] });
-        setTimeout(() => nearbyMap.invalidateSize(), 60);
+        if (shownStops.length) {
+          L.polyline([[userLat, userLng], [shownStops[0].latitude, shownStops[0].longitude]], {
+            color: "#0d6efd", weight: 3, opacity: 0.75, dashArray: "6, 8"
+          }).addTo(nearbyMap);
+        }
+        // Keep the map properly framed with comfortable zoom limits so tiles always load cleanly.
+        if (bounds.length >= 2) {
+          nearbyMap.fitBounds(bounds, { padding: [45, 45], maxZoom: 16 });
+        } else {
+          nearbyMap.setView([userLat, userLng], 14);
+        }
+        setTimeout(() => nearbyMap && nearbyMap.invalidateSize(), 60);
+        setTimeout(() => nearbyMap && nearbyMap.invalidateSize(), 300);
       } else {
         const mapElement = document.getElementById("interactiveMap");
         mapElement.textContent = error.message;
@@ -1590,7 +1613,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (searchSequence !== nearbySearchSequence) return;
       await renderNearby(data, lat, lng, searchSequence);
       if (searchSequence !== nearbySearchSequence) return;
-      if (data.stops.length) selectNearbyStop(data.stops[0]);
+      if (data.stops.length) selectNearbyStop(data.stops[0], { pan: false });
       if (locationLabel) {
         nearbyStatus.textContent = `${locationLabel} Showing the nearest ${Math.min(5, data.stops.length)} stops.`;
       } else if (nearbyWatchId !== null) {
