@@ -1459,10 +1459,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!nearbyMap || !nearbyMap._leaflet_id) {
           mapElement.innerHTML = "";
           nearbyMap = L.map(mapElement, { zoomControl: true }).setView([userLat, userLng], 14);
-          const streetLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-            maxZoom: 20,
-            subdomains: "abcd",
-            attribution: "&copy; OpenStreetMap contributors &copy; CARTO"
+          const streetLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+            maxZoom: 19,
+            attribution: "Tiles &copy; Esri"
           });
           const satLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
             maxZoom: 19,
@@ -1578,10 +1577,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!nearbyMap || !nearbyMap._leaflet_id) {
           mapElement.innerHTML = "";
           nearbyMap = L.map(mapElement).setView([stop.latitude, stop.longitude], 15);
-          L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-            maxZoom: 20,
-            subdomains: "abcd",
-            attribution: "&copy; OpenStreetMap contributors &copy; CARTO"
+          L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+            maxZoom: 19,
+            attribution: "Tiles &copy; Esri"
           }).addTo(nearbyMap);
         }
         const stopIcon = L.divIcon({
