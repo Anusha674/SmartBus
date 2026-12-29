@@ -31,11 +31,13 @@ SECRET_KEY = os.environ.get(
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('1', 'true', 'yes')
+_is_cloud = bool(os.environ.get('VERCEL') or os.environ.get('RENDER'))
+DEBUG = os.environ.get('DJANGO_DEBUG', 'False' if _is_cloud else 'True').lower() in ('1', 'true', 'yes')
 
+_default_hosts = '127.0.0.1,localhost,.vercel.app,.onrender.com'
 ALLOWED_HOSTS = [
     h.strip()
-    for h in os.environ.get('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost').split(',')
+    for h in os.environ.get('DJANGO_ALLOWED_HOSTS', _default_hosts).split(',')
     if h.strip()
 ]
 
@@ -163,7 +165,7 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 CORS_ALLOW_CREDENTIALS = True
-_default_csrf = 'http://127.0.0.1:5500,http://localhost:5500'
+_default_csrf = 'http://127.0.0.1:5500,http://localhost:5500,https://*.vercel.app,https://*.onrender.com'
 CSRF_TRUSTED_ORIGINS = [
     origin.strip().rstrip('/')
     for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', _default_csrf).split(',')
