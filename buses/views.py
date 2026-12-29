@@ -836,12 +836,46 @@ def buses(request):
     return JsonResponse([_service_json(s) for s in query], safe=False)
 
 
+def _ordered_timings_with_times(service, raw_points):
+    """Order service stops geographically when scrambled and realign clock times."""
+    points, was_reordered = _ordered_service_timings(service, raw_points)
+    realigned_times = None
+    if was_reordered:
+        raw_first_t = raw_points[0].departure_time or raw_points[0].arrival_time
+        raw_last_t = raw_points[-1].arrival_time or raw_points[-1].departure_time
+        if raw_first_t and raw_last_t:
+            span_min = (raw_last_t.hour * 60 + raw_last_t.minute) - (raw_first_t.hour * 60 + raw_first_t.minute)
+            if span_min <= 0:
+                span_min += 24 * 60
+            cum_km = [0.0]
+            for i in range(1, len(points)):
+                a, b = points[i - 1].stop, points[i].stop
+                cum_km.append(cum_km[-1] + haversine_km(float(a.latitude), float(a.longitude), float(b.latitude), float(b.longitude)))
+            total_km = cum_km[-1] or 1.0
+            if span_min < max(5, round(total_km * 1.1)):
+                span_min = round(total_km * 1.5)
+            realigned_times = [_add_minutes_to_time(raw_first_t, span_min * (d / total_km)) for d in cum_km]
+    return points, realigned_times
+
+
 @require_GET
 def bus_stops(request, service_id):
     service = BusService.objects.filter(pk=service_id).first()
     if service is None:
         return JsonResponse({"detail": "Service not found."}, status=404)
-    return JsonResponse([_timing_json(t) for t in _timings(service)], safe=False)
+    points, realigned_times = _ordered_timings_with_times(service, _timings(service))
+    stops_out = []
+    for idx, t in enumerate(points):
+        sj = _timing_json(t)
+        sj["order"] = idx + 1
+        sj["sequence"] = idx + 1
+        if realigned_times:
+            ts = _time(realigned_times[idx])
+            sj["arrival"] = ts
+            sj["departure"] = ts
+            sj["time"] = ts
+        stops_out.append(sj)
+    return JsonResponse(stops_out, safe=False)
 
 
 @require_GET
@@ -850,29 +884,51 @@ def bus_route(request, service_id):
     if service is None:
         return JsonResponse({"detail": "Service not found."}, status=404)
     data = _service_json(service)
-    timings = _timings(service)
+    raw_timings = _timings(service)
+    timings, realigned_times = _ordered_timings_with_times(service, raw_timings)
     source_name = request.GET.get("from", "").strip()
     destination_name = request.GET.get("to", "").strip()
     if source_name and destination_name:
-        starts = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == _canonical_stop_name(source_name)]
-        ends = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == _canonical_stop_name(destination_name)]
+        src_key = _resolve_journey_stop_alias(_canonical_stop_name(source_name))
+        dst_key = _resolve_journey_stop_alias(_canonical_stop_name(destination_name))
+        starts = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == src_key]
+        ends = [i for i, item in enumerate(timings) if _canonical_stop_name(item.stop.stop_name) == dst_key]
         pair = next(((start, end) for start in starts for end in ends if start < end), None)
         if pair is None:
-            return JsonResponse({"detail": "The selected stops are not in forward order on this service."}, status=404)
-        start, end = pair
-        segment = timings[start:end + 1]
-        data.update({
-            "from": segment[0].stop.stop_name,
-            "to": segment[-1].stop.stop_name,
-            "departure": _time(segment[0].departure_time or segment[0].arrival_time),
-            "arrival": _time(segment[-1].arrival_time or segment[-1].departure_time),
-            "stops": [_timing_json(timing) for timing in segment],
-        })
+            start, end = 0, max(0, len(timings) - 1)
+        else:
+            start, end = pair
     else:
-        start, end = 0, max(0, len(data["stops"]) - 1)
-    selected_timings = timings[start:end + 1] if timings else []
+        start, end = 0, max(0, len(timings) - 1)
+    segment = timings[start:end + 1]
+    seg_stops = []
+    for offset, timing in enumerate(segment):
+        sj = _timing_json(timing)
+        sj["order"] = offset + 1
+        sj["sequence"] = offset + 1
+        if realigned_times:
+            ts = _time(realigned_times[start + offset])
+            sj["arrival"] = ts
+            sj["departure"] = ts
+            sj["time"] = ts
+        seg_stops.append(sj)
+    if realigned_times and segment:
+        dep_t, arr_t = realigned_times[start], realigned_times[end]
+    elif segment:
+        dep_t = segment[0].departure_time or segment[0].arrival_time
+        arr_t = segment[-1].arrival_time or segment[-1].departure_time
+    else:
+        dep_t = arr_t = None
+    data.update({
+        "from": segment[0].stop.stop_name if segment else data.get("from", ""),
+        "to": segment[-1].stop.stop_name if segment else data.get("to", ""),
+        "departure": _time(dep_t),
+        "arrival": _time(arr_t),
+        "stops": seg_stops,
+    })
+    selected_timings = segment
     data.update({"busId": service.service_id, "routeId": service.service_id,
-                 "busType": "Unknown", "duration": None, "distanceKm": None,
+                 "busType": "Service", "duration": _duration(dep_t, arr_t), "distanceKm": None,
                  "days": [], "gpsAvailable": False, "segmentStartIndex": 0,
                  "segmentEndIndex": max(0, end - start),
                  "fare": _fare_for_segment(

@@ -984,16 +984,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const btn = e.target.closest(".view-segment-btn");
     if (!btn) return;
-    const bus = await SmartBusAPI.getScheduleById(btn.dataset.scheduleId, btn.dataset.from, btn.dataset.to);
+    const bus = await SmartBusAPI.getScheduleById(btn.dataset.scheduleId);
     if (!bus) return;
     openModalWithStops({
-      kicker: `${bus.busType.toUpperCase()} SCHEDULE`,
+      kicker: `${(bus.busType || "SERVICE").toUpperCase()} SCHEDULE`,
       title: bus.busName,
-      subtitle: `${bus.from} → ${bus.to} · Departs ${bus.departure} · Duration ${bus.duration}`,
+      subtitle: `${bus.from} → ${bus.to} · Departs ${bus.departure || "—"} · Duration ${bus.duration || "—"}`,
       stops: bus.stops,
       from: bus.from,
       to: bus.to,
-      mapHref: `route-map.html?${new URLSearchParams({ busId: bus.busId || bus.id, from: btn.dataset.from, to: btn.dataset.to }).toString()}`
+      mapHref: `route-map.html?${new URLSearchParams({ busId: bus.busId || bus.id }).toString()}`
     });
   });
 
