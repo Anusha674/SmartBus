@@ -17,3 +17,4 @@ db_backups/
 
 # Runtime logs
 run_logs/
+staticfiles/

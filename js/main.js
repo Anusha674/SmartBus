@@ -12,6 +12,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("adminLoginLink")?.setAttribute("href", `${authBaseUrl}/admin/login/`);
   document.getElementById("userLoginLink")?.setAttribute("href", `${authBaseUrl}/user/login/`);
   document.getElementById("footerAdminLoginLink")?.setAttribute("href", `${authBaseUrl}/admin/login/`);
+  document.getElementById("trialLoginLink")?.setAttribute("href", `${authBaseUrl}/user/login/`);
+  document.getElementById("trialRegisterLink")?.setAttribute("href", `${authBaseUrl}/user/register/`);
+  document.getElementById("whyJoinBtn")?.setAttribute("href", `${authBaseUrl}/user/register/`);
+  document.getElementById("gateLoginLink")?.setAttribute("href", `${authBaseUrl}/user/login/`);
+  document.getElementById("gateRegisterLink")?.setAttribute("href", `${authBaseUrl}/user/register/`);
   // ---------- Helpers ----------
   function escapeHtml(str) {
     return String(str)
