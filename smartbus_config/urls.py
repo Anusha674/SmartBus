@@ -14,11 +14,39 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+import mimetypes
+from pathlib import Path
+from django.conf import settings
 from django.contrib import admin
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.urls import path
 from buses import views as bus_views, favorite_views
 from buses import auth_views, admin_api
+
+
+def _serve_frontend_file(rel_path):
+    target = (Path(settings.BASE_DIR) / rel_path).resolve()
+    base = Path(settings.BASE_DIR).resolve()
+    if not str(target).startswith(str(base)) or not target.is_file():
+        raise Http404("File not found")
+    content_type, _ = mimetypes.guess_type(str(target))
+    return FileResponse(open(target, "rb"), content_type=content_type or "application/octet-stream")
+
+
+def frontend_home(request):
+    return _serve_frontend_file("index.html")
+
+
+def frontend_page(request, page_name):
+    if page_name not in {"index.html", "route-map.html", "admin.html"}:
+        raise Http404("Page not found")
+    return _serve_frontend_file(page_name)
+
+
+def frontend_asset(request, folder, filename):
+    if folder not in {"css", "js"}:
+        raise Http404("Asset not found")
+    return _serve_frontend_file(f"{folder}/{filename}")
 
 
 def api_root(request):
@@ -39,7 +67,8 @@ def api_root(request):
 
 
 urlpatterns = [
-    path('', api_root, name='smartbus-root'),
+    path('', frontend_home, name='smartbus-home'),
+    path('api/', api_root, name='smartbus-api-root'),
     path('admin/', admin.site.urls),
     path('auth/admin/login/', auth_views.admin_login, name='smartbus-admin-login'),
     path('auth/admin/dashboard/', auth_views.admin_dashboard, name='smartbus-admin-dashboard'),
@@ -70,4 +99,6 @@ urlpatterns = [
     path('api/departures/', bus_views.departures, name='api-departures'),
     path('api/routes/popular/', bus_views.popular_routes, name='api-popular-routes'),
     path('api/routes/<str:route_id>/', bus_views.popular_route_detail, name='api-route-detail'),
+    path('<str:page_name>', frontend_page, name='smartbus-frontend-page'),
+    path('<str:folder>/<path:filename>', frontend_asset, name='smartbus-frontend-asset'),
 ]
