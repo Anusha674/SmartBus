@@ -314,10 +314,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         (s) => `
         <div class="timeline-item">
           <div>
-            <strong class="text-navy d-block small">${escapeHtml(s.stop)}</strong>
+            <strong class="text-navy d-block small">${escapeHtml(s.stop || s.name || s.stopName || "")}</strong>
             ${s.landmark ? `<small class="text-muted">${escapeHtml(s.landmark)}</small>` : ""}
           </div>
-          <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill">${escapeHtml(s.time || s.timeOffset)}</span>
+          <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill">${escapeHtml(s.time || s.timeOffset || s.departure || s.arrival || "")}</span>
         </div>`
       )
       .join("");

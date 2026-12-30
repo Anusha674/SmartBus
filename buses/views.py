@@ -913,14 +913,17 @@ def _full_corridor_stops_for_service(service, seg_stops, dep_t, arr_t):
         ts = _time(_add_minutes_to_time(dep_t, span_min * (cum_km[idx] / total_km))) if dep_t else None
         out.append({
             "stopId": st.stop_id,
+            "stop": st.stop_name,
             "name": st.stop_name,
             "stopName": st.stop_name,
             "standName": "",
+            "landmark": "",
             "order": idx + 1,
             "sequence": idx + 1,
             "arrival": ts,
             "departure": ts,
             "time": ts,
+            "timeOffset": ts,
             "lat": float(st.latitude),
             "lng": float(st.longitude),
         })
