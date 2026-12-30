@@ -187,7 +187,7 @@ if not DEBUG:
     SESSION_COOKIE_SAMESITE = 'None'
     CSRF_COOKIE_SAMESITE = 'None'
 SMARTBUS_FRONTEND_URL = os.environ.get(
-    'SMARTBUS_FRONTEND_URL', 'http://127.0.0.1:5500/index.html'
+    'SMARTBUS_FRONTEND_URL', '/' if _is_cloud else 'http://127.0.0.1:5500/index.html'
 )
 GOOGLE_MAPS_BROWSER_KEY = os.environ.get('GOOGLE_MAPS_BROWSER_KEY', '').strip()
 GOOGLE_MAPS_SERVER_KEY = os.environ.get('GOOGLE_MAPS_SERVER_KEY', '').strip()
