@@ -807,7 +807,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       const cfg = window.SMARTBUS_CONFIG || {};
       const base = String(cfg.API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
-      const res = await fetch(`${base}/auth/status/`, { credentials: "include", headers: { Accept: "application/json" } });
+      const res = await fetch(`${base}/auth/status/`, {
+        credentials: "include",
+        cache: "no-store",
+        headers: { Accept: "application/json" }
+      });
       if (res.ok) {
         currentAuth = await res.json();
       }

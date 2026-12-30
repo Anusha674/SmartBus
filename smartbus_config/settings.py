@@ -186,6 +186,10 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SAMESITE = 'None'
     CSRF_COOKIE_SAMESITE = 'None'
+if os.environ.get('VERCEL') and not os.environ.get('DATABASE_URL'):
+    # Serverless /tmp SQLite is not shared across Vercel instances; signed cookies
+    # keep login state consistent across every request immediately after sign-in.
+    SESSION_ENGINE = 'django.contrib.sessions.backends.signed_cookies'
 SMARTBUS_FRONTEND_URL = os.environ.get(
     'SMARTBUS_FRONTEND_URL', '/' if _is_cloud else 'http://127.0.0.1:5500/index.html'
 )

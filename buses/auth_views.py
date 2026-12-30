@@ -108,7 +108,7 @@ def auth_status(request):
     """Return current session auth state and live registered passenger count."""
     user = request.user
     is_auth = bool(user.is_authenticated)
-    return JsonResponse({
+    response = JsonResponse({
         "authenticated": is_auth,
         "username": user.get_username() if is_auth else "",
         "firstName": user.first_name if is_auth else "",
@@ -116,3 +116,5 @@ def auth_status(request):
         "isStaff": bool(is_auth and user.is_staff),
         "totalUsers": User.objects.filter(is_staff=False).count(),
     })
+    response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
