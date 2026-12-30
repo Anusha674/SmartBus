@@ -19,18 +19,25 @@ def _login_user(request, admin_only=False):
     form = LoginForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         identity = form.cleaned_data["identity"].strip()
-        username = identity
         if "@" in identity:
             account = User.objects.filter(email__iexact=identity).first()
-            username = account.get_username() if account else identity
+        else:
+            account = User.objects.filter(username__iexact=identity).first()
+        username = account.get_username() if account else identity
         user = authenticate(request, username=username, password=form.cleaned_data["password"])
-        permitted = user and (user.is_staff and user.is_active if admin_only else not user.is_staff and user.is_active)
-        if permitted:
+        if user and not user.is_active:
+            messages.error(request, "This account is inactive.")
+        elif user and admin_only and not user.is_staff:
+            messages.error(request, "This is a passenger account. Please use User Login instead.")
+        elif user and not admin_only and user.is_staff:
+            messages.error(request, "This is an administrator account. Please use Admin Login instead.")
+        elif user:
             login(request, user)
             if admin_only:
                 return redirect("smartbus-admin-dashboard")
             return redirect("smartbus-user-home")
-        messages.error(request, "Those sign-in details could not be verified for this login type.")
+        else:
+            messages.error(request, "Invalid username/email or password. Please try again.")
     return form
 
 
