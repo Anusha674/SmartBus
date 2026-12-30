@@ -858,6 +858,75 @@ def _ordered_timings_with_times(service, raw_points):
     return points, realigned_times
 
 
+def _full_corridor_stops_for_service(service, seg_stops, dep_t, arr_t):
+    """Enrich partial NH-66 corridor service stop lists with all on-highway stops
+    (Karavali, Ambagilu, Lvt, Ashirvadh, Santhekatte, etc.) in exact order.
+    """
+    route_lower = (service.route or "").lower()
+    if "udupi to kundapur" not in route_lower and "kundapur to udupi" not in route_lower:
+        return seg_stops
+    if not seg_stops:
+        return seg_stops
+
+    existing_ids = {s.get("stopId") for s in seg_stops if s.get("stopId")}
+    corridor_entries = _canonical_corridor_stops(service.route, fallback_service=service)
+    if len(corridor_entries) <= len(seg_stops):
+        return seg_stops
+
+    first_lat = seg_stops[0].get("lat")
+    last_lat = seg_stops[-1].get("lat")
+    if first_lat is None or last_lat is None:
+        return seg_stops
+
+    lo_lat, hi_lat = min(float(first_lat), float(last_lat)), max(float(first_lat), float(last_lat))
+    # Keep stops between the service endpoints; exclude off-NH66 detour (e.g. Manipal at lng 74.787)
+    # unless the service itself explicitly stops there.
+    merged = []
+    for e in corridor_entries:
+        st = e["stop"]
+        st_lat = float(st.latitude)
+        if not (lo_lat - 0.002 <= st_lat <= hi_lat + 0.002):
+            continue
+        if st.stop_id not in existing_ids and st.longitude is not None and float(st.longitude) > 74.765:
+            continue
+        merged.append(st)
+
+    if len(merged) <= len(seg_stops):
+        return seg_stops
+
+    # Compute smooth distance-weighted arrival/departure times from the service's clock window.
+    cum_km = [0.0]
+    for i in range(1, len(merged)):
+        a, b = merged[i - 1], merged[i]
+        cum_km.append(cum_km[-1] + haversine_km(float(a.latitude), float(a.longitude), float(b.latitude), float(b.longitude)))
+    total_km = cum_km[-1] or 1.0
+    span_min = 0
+    if dep_t and arr_t:
+        span_min = (arr_t.hour * 60 + arr_t.minute) - (dep_t.hour * 60 + dep_t.minute)
+        if span_min <= 0:
+            span_min += 24 * 60
+    if span_min < max(5, round(total_km * 1.1)):
+        span_min = round(total_km * 1.5)
+
+    out = []
+    for idx, st in enumerate(merged):
+        ts = _time(_add_minutes_to_time(dep_t, span_min * (cum_km[idx] / total_km))) if dep_t else None
+        out.append({
+            "stopId": st.stop_id,
+            "name": st.stop_name,
+            "stopName": st.stop_name,
+            "standName": "",
+            "order": idx + 1,
+            "sequence": idx + 1,
+            "arrival": ts,
+            "departure": ts,
+            "time": ts,
+            "lat": float(st.latitude),
+            "lng": float(st.longitude),
+        })
+    return out
+
+
 @require_GET
 def bus_stops(request, service_id):
     service = BusService.objects.filter(pk=service_id).first()
@@ -875,6 +944,9 @@ def bus_stops(request, service_id):
             sj["departure"] = ts
             sj["time"] = ts
         stops_out.append(sj)
+    dep_t = realigned_times[0] if realigned_times else (points[0].departure_time or points[0].arrival_time if points else None)
+    arr_t = realigned_times[-1] if realigned_times else (points[-1].arrival_time or points[-1].departure_time if points else None)
+    stops_out = _full_corridor_stops_for_service(service, stops_out, dep_t, arr_t)
     return JsonResponse(stops_out, safe=False)
 
 
@@ -919,9 +991,10 @@ def bus_route(request, service_id):
         arr_t = segment[-1].arrival_time or segment[-1].departure_time
     else:
         dep_t = arr_t = None
+    seg_stops = _full_corridor_stops_for_service(service, seg_stops, dep_t, arr_t)
     data.update({
-        "from": segment[0].stop.stop_name if segment else data.get("from", ""),
-        "to": segment[-1].stop.stop_name if segment else data.get("to", ""),
+        "from": seg_stops[0]["name"] if seg_stops else data.get("from", ""),
+        "to": seg_stops[-1]["name"] if seg_stops else data.get("to", ""),
         "departure": _time(dep_t),
         "arrival": _time(arr_t),
         "stops": seg_stops,
