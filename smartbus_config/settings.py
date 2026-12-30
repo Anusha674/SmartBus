@@ -101,10 +101,19 @@ if os.environ.get('DATABASE_URL'):
         )
     }
 elif os.environ.get('DB_ENGINE', 'sqlite').lower() == 'sqlite':
+    sqlite_path = BASE_DIR / os.environ.get('DB_NAME', 'db.sqlite3')
+    if os.environ.get('VERCEL'):
+        # Vercel's deployment directory is read-only; copy SQLite to writable /tmp
+        # so registration, login sessions, and favorites work instead of raising 500.
+        import shutil
+        tmp_sqlite = Path('/tmp') / sqlite_path.name
+        if not tmp_sqlite.exists() and sqlite_path.exists():
+            shutil.copy2(sqlite_path, tmp_sqlite)
+        sqlite_path = tmp_sqlite
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / os.environ.get('DB_NAME', 'db.sqlite3'),
+            'NAME': sqlite_path,
         }
     }
 else:
